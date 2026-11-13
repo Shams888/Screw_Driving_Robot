@@ -1,0 +1,1275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta charset="utf-8">
+<title>Printer Screwing Cell</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>*,*::before,*::after{box-sizing:border-box}body{margin:0}[hidden]{display:none!important}</style>
+<style>
+/* Layout: full-bleed 3D cell; status HUD top-left, takt timeline top-right, depth-analysis panel bottom-left, transport bar along the bottom. */
+:root{
+  --bg:#e8ecea; --scene:#dde3e1; --floor:#cdd4d1; --grid:#b7c0bd;
+  --panel:rgba(248,250,249,.93); --fg:#18211f; --muted:#5a6864; --line:#c9d2cf;
+  --accent:#0e7f6d; --accent-soft:#d3ebe5; --accent-fg:#ffffff;
+  --amber:#b96d12; --ok:#2f8a46; --roi:#d6302a; --sigma:#d98a12; --mean:#2f5fd0; --kept:#8a3fb0;
+  --plot-bg:#f3f6f5;
+  --font-display:"IBM Plex Sans Condensed","Arial Narrow",system-ui,sans-serif;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#101615; --scene:#161d1c; --floor:#1c2422; --grid:#2c3734;
+    --panel:rgba(20,27,26,.92); --fg:#e2eae7; --muted:#93a39f; --line:#2b3835;
+    --accent:#39bfa4; --accent-soft:#143a33; --accent-fg:#0b1513;
+    --amber:#e9a052; --ok:#5fc277; --roi:#ff5a4f; --sigma:#f0a838; --mean:#6f97ff; --kept:#c58ae6;
+    --plot-bg:#121a19; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#101615; --scene:#161d1c; --floor:#1c2422; --grid:#2c3734;
+  --panel:rgba(20,27,26,.92); --fg:#e2eae7; --muted:#93a39f; --line:#2b3835;
+  --accent:#39bfa4; --accent-soft:#143a33; --accent-fg:#0b1513;
+  --amber:#e9a052; --ok:#5fc277; --roi:#ff5a4f; --sigma:#f0a838; --mean:#6f97ff; --kept:#c58ae6;
+  --plot-bg:#121a19; color-scheme:dark;
+}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--font-body);font-size:14px;overflow:hidden}
+#app{position:relative;height:100%;overflow:hidden}
+#stage{position:absolute;inset:0;z-index:0}
+.hud,.steps,.depth,.bar{z-index:2}
+#stage canvas{display:block}
+.labels{position:absolute;inset:0;pointer-events:none}
+.lbl{font-family:var(--font-mono);font-size:11px;line-height:1.25;color:var(--fg);background:var(--panel);border:1px solid var(--line);padding:3px 7px;border-radius:4px;white-space:nowrap;transform:translateY(-2px)}
+.lbl b{font-family:var(--font-display);font-weight:600;font-size:12px;letter-spacing:.02em}
+.lbl.station{background:var(--accent);color:var(--accent-fg);border-color:transparent;font-family:var(--font-display);font-weight:600;letter-spacing:.06em;text-transform:uppercase;font-size:11px}
+.lbl.tilt{border-color:var(--accent);font-size:12px}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.hud{position:absolute;top:max(14px,env(safe-area-inset-top,0px));left:max(16px,env(safe-area-inset-left,0px));width:min(400px,calc(100% - 32px));padding:14px 16px;display:grid;gap:8px}
+.eyebrow{font-family:var(--font-mono);font-size:11px;color:var(--muted);letter-spacing:.04em}
+h1{margin:0;font-family:var(--font-display);font-weight:600;font-size:24px;line-height:1.1;letter-spacing:.01em;text-wrap:balance}
+.lanes{list-style:none;margin:0;padding:0;display:grid;gap:4px;min-height:4.4em}
+.lanes li{display:grid;grid-template-columns:74px 1fr;gap:8px;font-size:13px;line-height:1.35}
+.lanes .tag{font-family:var(--font-mono);font-size:11px;color:var(--accent);padding-top:1px}
+.lanes .idle{color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:2px 0 0;padding-top:10px;border-top:1px solid var(--line)}
+.stats div{min-width:0}
+.stats dt{font-size:11px;color:var(--muted);letter-spacing:.03em}
+.stats dd{margin:2px 0 0;font-family:var(--font-mono);font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stats dd.done{color:var(--ok)}
+
+.steps{position:absolute;top:max(14px,env(safe-area-inset-top,0px));right:max(16px,env(safe-area-inset-right,0px));width:300px;max-height:calc(100% - 120px);overflow:auto;padding:12px 10px 10px}
+.steps h2{margin:0 6px 2px;font-family:var(--font-display);font-weight:600;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.steps .sub{margin:0 6px 8px;font-size:12px;color:var(--muted)}
+.steps h3{margin:8px 6px 2px;font-family:var(--font-mono);font-weight:500;font-size:11px;color:var(--accent);letter-spacing:.04em}
+.steps ol{list-style:none;margin:0;padding:0;display:grid;gap:1px}
+.step{all:unset;box-sizing:border-box;display:grid;grid-template-columns:1fr auto;gap:8px;align-items:baseline;width:100%;padding:5px 8px;border-radius:6px;cursor:pointer;color:var(--muted);font-size:13px;line-height:1.3}
+.step small{font-family:var(--font-mono);font-size:10.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.step:hover{background:var(--accent-soft)}
+.step:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.step.done{color:var(--fg)}
+.step.active{background:var(--accent-soft);color:var(--fg);font-weight:600}
+
+.depth{position:absolute;left:max(16px,env(safe-area-inset-left,0px));bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + 62px);width:min(430px,calc(100% - 32px));padding:12px 14px;display:grid;gap:8px;transition:opacity .4s}
+.depth.off{opacity:0;pointer-events:none}
+.depth.compact .dgrid,.depth.compact .dtab{display:none}
+.depth header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.depth .dt{font-family:var(--font-display);font-weight:600;font-size:14px;letter-spacing:.02em}
+.chip{font-family:var(--font-mono);font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.chip.work{color:var(--amber);border-color:var(--amber)}
+.chip.ok{color:var(--ok);border-color:var(--ok)}
+.chip.bad{color:var(--roi);border-color:var(--roi)}
+.stats dd.bad{color:var(--roi)}
+.btn.flag[aria-pressed="true"]{border-color:var(--ok);color:var(--ok);font-weight:600}
+.btn.flag[aria-pressed="false"]{border-color:var(--roi);color:var(--roi);font-weight:600}
+.dgrid{display:grid;grid-template-columns:minmax(0,0.9fr) minmax(0,1.1fr);gap:10px}
+.dgrid figure{margin:0;display:grid;gap:3px;min-width:0}
+.dgrid canvas{width:100%;height:auto;border-radius:4px;border:1px solid var(--line);background:var(--plot-bg)}
+.dgrid figcaption{font-size:11px;color:var(--muted);line-height:1.3}
+.dtab{width:100%;border-collapse:collapse;font-family:var(--font-mono);font-size:11.5px;font-variant-numeric:tabular-nums}
+.dtab th{font-weight:500;color:var(--muted);text-align:right;padding:2px 4px;border-bottom:1px solid var(--line)}
+.dtab th:first-child,.dtab td:first-child{text-align:left}
+.dtab td{text-align:right;padding:2px 4px}
+.dtab tr.on td{background:var(--accent-soft)}
+.dres{display:grid;gap:3px;font-family:var(--font-mono);font-size:12px;line-height:1.35;font-variant-numeric:tabular-nums}
+.dres b{font-weight:500;color:var(--accent)}
+.dres .note{font-family:var(--font-body);font-size:11.5px;color:var(--muted)}
+
+.bar{position:absolute;left:max(16px,env(safe-area-inset-left,0px));right:max(16px,env(safe-area-inset-right,0px));bottom:max(14px,env(safe-area-inset-bottom,0px));padding:8px 10px;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.btn{font:500 13px var(--font-body);color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:6px;height:32px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.btn:hover{border-color:var(--accent)}
+.btn:focus-visible,.seg button:focus-visible,#scrub:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-fg);min-width:84px;justify-content:center}
+.btn svg{width:14px;height:14px;fill:currentColor}
+.time{font-family:var(--font-mono);font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.scrub{flex:1 1 200px;min-width:0;display:flex;align-items:center}
+#scrub{width:100%;accent-color:var(--accent)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.seg button{font:500 12px var(--font-body);color:var(--muted);background:transparent;border:0;height:30px;padding:0 9px;cursor:pointer}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed="true"]{background:var(--accent-soft);color:var(--fg)}
+.grp{display:flex;align-items:center;gap:6px}
+.grp .k{font-size:11px;color:var(--muted)}
+.fallback{position:absolute;inset:0;display:grid;place-items:center;padding:24px;text-align:center;color:var(--muted)}
+
+@media (max-width: 1100px){ .steps{display:none} }
+@media (max-height: 760px){ .dgrid,.dtab{display:none} }
+@media (max-width: 700px){
+  .dgrid,.dtab{display:none}
+  .depth{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + 104px)}
+}
+@media (max-width: 560px){
+  .hud{padding:10px 12px;gap:6px}
+  h1{font-size:19px}
+  .lanes li{grid-template-columns:62px 1fr;font-size:12px}
+  .stats{gap:6px}
+  .stats dd{font-size:12px}
+  .bar{gap:6px 8px}
+  .grp .k{display:none}
+  .seg button{padding:0 7px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage" aria-label="3D animation of a two-station cobot screwing cell with depth-based tilt compensation"></div>
+
+  <header class="hud panel">
+    <div class="eyebrow">Two-station cobot cell · RB5 + FR3 · D405 depth vision</div>
+    <h1>Printer Screwing Cell</h1>
+    <ul class="lanes" id="lanes" aria-live="polite"></ul>
+    <dl class="stats">
+      <div><dt>Takt</dt><dd id="stTakt">—</dd></div>
+      <div><dt>Finished</dt><dd id="stDone">0</dd></div>
+      <div><dt>Top screws</dt><dd id="stTop">0 / 4</dd></div>
+      <div><dt>Back screws</dt><dd id="stBack">0 / 4</dd></div>
+    </dl>
+  </header>
+
+  <aside class="steps panel" aria-label="Takt cycle">
+    <h2>One takt cycle</h2>
+    <p class="sub">All lanes run in parallel on different printers.</p>
+    <div id="stepList"></div>
+  </aside>
+
+  <section class="depth panel off" id="depth" aria-label="Depth-based tilt estimation">
+    <header><span class="dt">Station 2 · surface tilt from depth</span><span class="chip" id="dChip">Waiting</span></header>
+    <div class="dgrid">
+      <figure><canvas id="dImg" width="360" height="248"></canvas><figcaption>D405 depth frame · ROIs on the 4 rubber-foot seats</figcaption></figure>
+      <figure><canvas id="dPlot" width="420" height="248"></canvas><figcaption id="dPlotCap">ROI pixels · inliers within ±1σ</figcaption></figure>
+    </div>
+    <table class="dtab">
+      <thead><tr><th>ROI</th><th>valid px</th><th>kept</th><th>depth mm</th><th>z mm</th></tr></thead>
+      <tbody id="dRows"></tbody>
+    </table>
+    <div class="dres" id="dRes"></div>
+  </section>
+
+  <footer class="bar panel">
+    <button class="btn primary" id="play" type="button" aria-label="Pause">
+      <svg viewBox="0 0 16 16" id="playIcon"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg><span id="playTxt">Pause</span>
+    </button>
+    <button class="btn" id="restart" type="button" aria-label="Restart the cycle">
+      <svg viewBox="0 0 16 16"><path d="M8 2.5a5.5 5.5 0 1 1-5.2 3.7l1.4.5A4 4 0 1 0 8 4v2L4.5 3.25 8 .5z"/></svg>Restart
+    </button>
+    <span class="time" id="time">0.0 / 0.0 s</span>
+    <label class="scrub" for="scrub"><input type="range" id="scrub" min="0" max="30" step="0.01" value="0" aria-label="Position in the takt cycle"></label>
+    <div class="grp"><span class="k">Speed</span>
+      <div class="seg" id="speed" role="group" aria-label="Playback speed">
+        <button type="button" data-v="0.5" aria-pressed="false">0.5×</button>
+        <button type="button" data-v="1" aria-pressed="true">1×</button>
+        <button type="button" data-v="2" aria-pressed="false">2×</button>
+      </div>
+    </div>
+    <div class="grp"><span class="k">View</span>
+      <div class="seg" id="cams" role="group" aria-label="Camera">
+        <button type="button" data-v="auto" aria-pressed="true">Auto</button>
+        <button type="button" data-v="overview" aria-pressed="false">Cell</button>
+        <button type="button" data-v="infeed" aria-pressed="false">Infeed</button>
+        <button type="button" data-v="s1" aria-pressed="false">Stn 1</button>
+        <button type="button" data-v="s2" aria-pressed="false">Stn 2</button>
+      </div>
+    </div>
+    <button class="btn flag" id="corrToggle" type="button" aria-pressed="true" title="Turn the robot's tilt-based pose correction on or off">Tilt correction: <span>On</span></button>
+    <button class="btn" id="lblToggle" type="button" aria-pressed="true">Labels</button>
+  </footer>
+</div>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+
+/* ---------- helpers ---------- */
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
+const ease=u=>u*u*u*(u*(u*6-15)+10);
+const seg=(t,a,b)=>ease(clamp((t-a)/(b-a)));
+const lerp=(a,b,u)=>a+(b-a)*u;
+const PI=Math.PI, DEG=180/PI;
+function rng(seed){let s=seed>>>0;return()=>{s=(s*1664525+1013904223)>>>0;return s/4294967296;};}
+function gauss(r){return Math.sqrt(-2*Math.log(r()+1e-9))*Math.cos(2*PI*r());}
+
+/* ---------- cell geometry (metres) ---------- */
+const TAKT=28.5, PITCH=1.5, VBELT=PITCH/2.7;   // indexing belt: runs 3 s per cycle, then stops while the robots work
+const LOAD_X=-2.25, S1X=-0.75, S2X=0.75, OUT_X=2.25;
+const BELT_Y=0.78, TABLE_Y=0.75, PZ=0.0008;
+const PR={w:0.12,h:0.075,d:0.17};       // printer lying on its back: width X, thickness Y, length Z (+Z = display end)
+const GRIP_Y=0.022;                      // pads clamp the lower body
+const SCREW={head:0.003, shank:0.012}, SCREW_L=0.015;
+const BOSS_Y=0.055;
+const TOP_HOLES=[[-0.04,-0.066],[0.04,-0.066],[0.04,0.004],[-0.04,0.004]];
+const BACK_HOLES=[[-0.045,-0.066],[0.045,-0.066],[0.045,0.06],[-0.045,0.06]];
+const FEET=[[0,-0.072],[0,0.072],[-0.05,-0.004],[0.05,-0.004]];  // rubber-foot seats on the back: depth anchors
+const COVER_OPEN=1.9;
+const BULGE=0.009;                       // crown of the printer's front face
+const ROLL_R=0.22;                       // effective rolling radius of that crown
+
+/* ---------- renderer / scene ---------- */
+const stage=document.getElementById('stage');
+let renderer;
+try{ renderer=new THREE.WebGLRenderer({antialias:true}); }
+catch(e){ stage.innerHTML='<div class="fallback">This animation needs WebGL, which this browser has turned off. Try another browser or enable hardware acceleration.</div>'; throw e; }
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.shadowMap.enabled=true;
+renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure=1.05;
+stage.appendChild(renderer.domElement);
+const labelRenderer=new CSS2DRenderer();
+labelRenderer.domElement.className='labels';
+stage.appendChild(labelRenderer.domElement);
+
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(38,1,0.03,40);
+const controls=new OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true; controls.minDistance=0.35; controls.maxDistance=7; controls.maxPolarAngle=PI*0.49;
+
+const hemi=new THREE.HemisphereLight(0xffffff,0x8a9490,1.4); scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xffffff,2.4);
+sun.position.set(2.2,4.2,2.6); sun.castShadow=true; sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-3.2,right:3.2,top:2.5,bottom:-2.5,near:0.5,far:10});
+sun.shadow.bias=-0.0004; sun.shadow.normalBias=0.01; scene.add(sun);
+const fill=new THREE.DirectionalLight(0xdfeaff,0.7); fill.position.set(-3,2.5,-2); scene.add(fill);
+
+/* ---------- materials ---------- */
+const std=(color,roughness=.45,metalness=.05,extra={})=>new THREE.MeshStandardMaterial({color,roughness,metalness,...extra});
+const M={
+  frWhite:std(0xf5f6f5,.3), frRing:std(0xe8513a,.4), frCenter:std(0xdfe3e6,.35,.2), frFlange:std(0xb7c5d1,.3,.5),
+  rbLight:std(0xd8dbdc,.36), rbDark:std(0x3a3e43,.42,.25), rbCap:std(0x1d2023,.5), rbBase:std(0xeceeed,.4),
+  alu:std(0xbcc3c7,.32,.65), aluDark:std(0x8d969b,.4,.6), dark:std(0x23272a,.6), black:std(0x141719,.55),
+  rubber:std(0x1c1e20,.85), steel:std(0xd6dade,.22,.92), orange:std(0xee7a1c,.45), blue:std(0x2f6fb5,.4),
+  capLight:std(0xd5d9da,.4), capDark:std(0x3a4044,.5), ringDark:std(0x2b3033,.45), ringOrange:std(0xe0791f,.45),
+  printer:std(0x34383c,.62), printerBack:std(0x2a2d31,.7), coverInner:std(0x1a1d20,.75), sticker:std(0xe9e9e4,.7),
+  screen:std(0x1f3440,.2,.1,{emissive:0x3a8fb3,emissiveIntensity:.4}),
+  d405:std(0x2b2e32,.3,.65), glass:std(0x07090b,.08,.3),
+  padWhite:std(0xf4f5f3,.5), feeder:std(0xc9ced0,.45,.3), tote:std(0x2f6fb5,.6), cart:std(0x6b7378,.5,.4),
+  shirt:std(0x2d3e57,.8), vest:std(0xf08a1c,.7), stripe:std(0xd9dde0,.3,.6), pants:std(0x2a2f36,.85), skin:std(0xc39272,.75), shoe:std(0x15171a,.7), cap:std(0x24364f,.7),
+  hose:std(0x7fc6e0,.35,0,{transparent:true,opacity:.9}),
+  scan:new THREE.MeshBasicMaterial({color:0x39bfa4,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide}),
+  plane:new THREE.MeshBasicMaterial({color:0x39bfa4,transparent:true,opacity:0.28,depthWrite:false,side:THREE.DoubleSide}),
+  detect:new THREE.MeshBasicMaterial({color:0xf0a030}), roi:new THREE.MeshBasicMaterial({color:0xe0332b}),
+  tape:new THREE.MeshBasicMaterial({color:0xe2b400}),
+};
+const sh=o=>{o.castShadow=true;o.receiveShadow=true;return o;};
+function cylX(r,x0,x1,m,s=24){const g=new THREE.CylinderGeometry(r,r,Math.abs(x1-x0),s);g.rotateZ(PI/2);g.translate((x0+x1)/2,0,0);return sh(new THREE.Mesh(g,m));}
+function cylXT(r0,r1,x0,x1,m,s=32){const g=new THREE.CylinderGeometry(r0,r1,Math.abs(x1-x0),s);g.rotateZ(PI/2);g.translate((x0+x1)/2,0,0);return sh(new THREE.Mesh(g,m));}
+function cylY(r,y0,y1,m,s=24){const g=new THREE.CylinderGeometry(r,r,Math.abs(y1-y0),s);g.translate(0,(y0+y1)/2,0);return sh(new THREE.Mesh(g,m));}
+function cylZ(r,z0,z1,m,s=24){const g=new THREE.CylinderGeometry(r,r,Math.abs(z1-z0),s);g.rotateX(PI/2);g.translate(0,0,(z0+z1)/2);return sh(new THREE.Mesh(g,m));}
+function box(w,h,d,m,x=0,y=0,z=0){const o=sh(new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m));o.position.set(x,y,z);return o;}
+function rbox(w,h,d,r,m,x=0,y=0,z=0){const o=sh(new THREE.Mesh(new RoundedBoxGeometry(w,h,d,3,r),m));o.position.set(x,y,z);return o;}
+function at(o,x,y,z){o.position.set(x,y,z);return o;}
+function label(html,cls='lbl'){const d=document.createElement('div');d.className=cls;d.innerHTML=html;return new CSS2DObject(d);}
+function squareFrame(s,w,m,y=0.0016){const g=new THREE.Group();g.add(box(s,0.0008,w,m,0,y,s/2),box(s,0.0008,w,m,0,y,-s/2),box(w,0.0008,s,m,s/2,y,0),box(w,0.0008,s,m,-s/2,y,0));g.traverse(o=>o.castShadow=false);return g;}
+
+/* ---------- floor ---------- */
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(16,14),std(0xcdd4d1,.95));
+floor.rotation.x=-PI/2; floor.receiveShadow=true; scene.add(floor);
+let grid=null;
+(function tapeRect(x0,x1,z0,z1,w=0.05){
+  const mk=(sx,sz,x,z)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(sx,sz),M.tape);m.rotation.x=-PI/2;m.position.set(x,0.002,z);scene.add(m);};
+  mk(x1-x0,w,(x0+x1)/2,z0); mk(x1-x0,w,(x0+x1)/2,z1); mk(w,z1-z0,x0,(z0+z1)/2); mk(w,z1-z0,x1,(z0+z1)/2);
+})(-1.75,3.05,-1.3,0.32);
+
+/* ---------- conveyor ---------- */
+const beltTex=(()=>{const c=document.createElement('canvas');c.width=256;c.height=64;const x=c.getContext('2d');const r=rng(7);
+  x.fillStyle='#1d8f7b';x.fillRect(0,0,256,64);
+  for(let i=0;i<500;i++){x.fillStyle=`rgba(0,0,0,${r()*0.06})`;x.fillRect(r()*256,r()*64,2,2);}
+  x.fillStyle='rgba(0,0,0,.22)';x.fillRect(0,0,4,64); x.fillStyle='rgba(255,255,255,.07)';x.fillRect(4,0,2,64);
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;})();
+const BELT_LEN=4.9, BELT_W=0.34, TILE=0.25;
+beltTex.repeat.set(BELT_LEN/TILE,1);
+(function buildConveyor(){
+  const g=new THREE.Group(); scene.add(g);
+  const top=new THREE.Mesh(new THREE.PlaneGeometry(BELT_LEN,BELT_W),new THREE.MeshStandardMaterial({map:beltTex,roughness:.85}));
+  top.rotation.x=-PI/2; top.position.y=BELT_Y; top.receiveShadow=true; g.add(top);
+  g.add(box(BELT_LEN,0.04,BELT_W,std(0x187563,.85),0,BELT_Y-0.0205,0));
+  for(const s of[-1,1]){
+    g.add(box(BELT_LEN+0.08,0.07,0.03,M.alu,0,BELT_Y-0.03,s*(BELT_W/2+0.015)));
+    g.add(box(BELT_LEN+0.08,0.006,0.004,M.aluDark,0,BELT_Y-0.03,s*(BELT_W/2+0.031)));
+    g.add(box(BELT_LEN+0.08,0.006,0.004,M.aluDark,0,BELT_Y-0.012,s*(BELT_W/2+0.031)));
+  }
+  for(const x of[-BELT_LEN/2,BELT_LEN/2]) g.add(at(cylZ(0.022,-BELT_W/2,BELT_W/2,M.aluDark),x,BELT_Y-0.02,0));
+  for(const x of[-2.3,-1.5,0,1.5,2.3]){
+    for(const s of[-1,1]) g.add(box(0.04,BELT_Y-0.065,0.04,M.alu,x,(BELT_Y-0.065)/2,s*0.16));
+    g.add(box(0.03,0.03,0.32,M.alu,x,0.18,0));
+    for(const s of[-1,1]) g.add(box(0.07,0.015,0.07,M.dark,x,0.0075,s*0.16));
+  }
+  g.add(at(cylZ(0.045,-BELT_W/2-0.17,-BELT_W/2-0.03,M.blue),2.36,BELT_Y-0.05,0));
+  for(const x of[S1X,S2X]){
+    g.add(box(0.03,0.04,0.025,M.orange,x+0.13,BELT_Y+0.015,BELT_W/2+0.045));
+    g.add(box(0.012,0.012,0.012,M.black,x+0.13,BELT_Y+0.02,BELT_W/2+0.03));
+  }
+})();
+
+/* ---------- Omron overhead cameras: confirm a printer is in front of the robots once the belt stops ---------- */
+const omron=[];
+for(const x of[-0.75,0.75]){
+  const g=new THREE.Group(); g.position.set(x+0.32,0,BELT_W/2+0.09); scene.add(g);
+  g.add(box(0.045,1.5,0.045,M.alu,0,0.75,0), box(0.03,0.03,0.29,M.alu,0,1.46,-0.13), box(0.34,0.03,0.03,M.alu,-0.17,1.46,-0.26));
+  const cam=new THREE.Group(); cam.position.set(-0.32,1.4,-0.26); g.add(cam);
+  cam.add(box(0.06,0.09,0.06,std(0x23324a,.5,.3),0,0.02,0));
+  const ringMat=new THREE.MeshStandardMaterial({color:0x8a949a,emissive:0xffffff,emissiveIntensity:0,roughness:.4});
+  const ring=new THREE.Mesh(new THREE.TorusGeometry(0.032,0.008,10,28),ringMat); ring.rotation.x=PI/2; ring.position.y=-0.03; cam.add(ring);
+  cam.add(at(cylY(0.016,-0.04,-0.025,M.glass,16),0,0,0));
+  const fr=new THREE.Mesh(new THREE.ConeGeometry(0.13,0.55,4,1,true),new THREE.MeshBasicMaterial({color:0x2f6fd0,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide}));
+  fr.rotation.y=PI/4; fr.position.set(x,BELT_Y+0.1+0.275,0); scene.add(fr);
+  const bb=new THREE.Group(); bb.position.set(x,BELT_Y+0.095,0); scene.add(bb);
+  const bm=new THREE.MeshBasicMaterial({color:0x22b357});
+  bb.add(box(0.15,0.002,0.004,bm,0,0,0.1),box(0.15,0.002,0.004,bm,0,0,-0.1),box(0.004,0.002,0.2,bm,0.075,0,0),box(0.004,0.002,0.2,bm,-0.075,0,0));
+  bb.traverse(o=>o.castShadow=false);
+  const l=label('<b>Omron</b> · printer present','lbl'); l.position.set(0,0.06,0); bb.add(l);
+  const nl=label('Omron vision camera','lbl'); nl.position.set(-0.32,1.56,-0.26); g.add(nl);
+  omron.push({ringMat,fr,bb,l});
+}
+function updateOmron(t){
+  for(const o of omron){
+    const on=t>=T.idxE&&t<T.idxE+1.4, f=on?Math.min(seg(t,T.idxE,T.idxE+0.15),1-seg(t,T.idxE+1.1,T.idxE+1.4)):0;
+    o.ringMat.emissiveIntensity=f*2.2; o.fr.visible=f>0.01; o.fr.material.opacity=0.16*f;
+    o.bb.visible=o.l.visible=t>=T.idxE+0.25&&t<T.idxE+1.6;
+  }
+}
+
+/* ---------- station tables ---------- */
+const plateTex=(()=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
+  x.fillStyle='#a7aeb2';x.fillRect(0,0,128,128);
+  x.fillStyle='#5b6266';for(let i=0;i<4;i++)for(let j=0;j<4;j++){x.beginPath();x.arc(16+i*32,16+j*32,4.5,0,7);x.fill();}
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;return t;})();
+function buildTable(x0,x1,z0,z1){
+  const g=new THREE.Group(); scene.add(g);
+  const w=x1-x0, d=z1-z0, cx=(x0+x1)/2, cz=(z0+z1)/2;
+  const tex=plateTex.clone(); tex.needsUpdate=true; tex.repeat.set(w/0.1,d/0.1);
+  g.add(box(w,0.018,d,new THREE.MeshStandardMaterial({map:tex,roughness:.45,metalness:.55}),cx,TABLE_Y-0.009,cz));
+  g.add(box(w,0.05,0.045,M.alu,cx,TABLE_Y-0.043,z0+0.0225), box(w,0.05,0.045,M.alu,cx,TABLE_Y-0.043,z1-0.0225));
+  g.add(box(0.045,0.05,d,M.alu,x0+0.0225,TABLE_Y-0.043,cz), box(0.045,0.05,d,M.alu,x1-0.0225,TABLE_Y-0.043,cz));
+  for(const x of[x0+0.03,x1-0.03]) for(const z of[z0+0.03,z1-0.03]){
+    g.add(box(0.045,TABLE_Y-0.08,0.045,M.alu,x,(TABLE_Y-0.08)/2+0.03,z));
+    g.add(at(cylY(0.022,0,0.03,M.dark,16),x,0,z));
+  }
+  g.add(box(w-0.06,0.02,d-0.06,M.aluDark,cx,0.2,cz));
+}
+buildTable(S1X-0.85,S1X+0.3,-1.05,-0.27);
+buildTable(S2X-0.85,S2X+0.3,-1.05,-0.27);
+
+/* ---------- printer (generic 4-inch rugged mobile label printer) ---------- */
+function makeScrew(){
+  const g=new THREE.Group();
+  g.add(cylY(0.0055,0,SCREW.head,M.steel,18), cylY(0.0022,-SCREW.shank,0,M.steel,10));
+  g.add(box(0.008,0.0009,0.0013,M.black,0,SCREW.head+0.0002,0), box(0.0013,0.0009,0.008,M.black,0,SCREW.head+0.0002,0));
+  g.traverse(o=>{o.castShadow=false;});
+  return g;
+}
+const COL={idle:new THREE.Color(0x6b777d),found:new THREE.Color(0xf0a030),done:new THREE.Color(0x3dbb5a)};
+function makeHole(parent,x,y,z,flip){
+  const grp=new THREE.Group(); grp.position.set(x,y,z); if(flip) grp.rotation.x=PI;
+  const pit=new THREE.Mesh(new THREE.CircleGeometry(0.0038,20),M.black); pit.rotation.x=-PI/2; pit.position.y=0.0006; grp.add(pit);
+  const ringMat=new THREE.MeshBasicMaterial({color:COL.idle.clone()});
+  const ring=new THREE.Mesh(new THREE.RingGeometry(0.0052,0.0074,24),ringMat); ring.rotation.x=-PI/2; ring.position.y=0.0008; grp.add(ring);
+  const det=squareFrame(0.024,0.0015,M.detect); det.visible=false; grp.add(det);
+  const screw=makeScrew(); screw.visible=false; grp.add(screw);
+  parent.add(grp);
+  return {grp,ringMat,det,screw};
+}
+// the front of the printer (display + cover) is crowned, so once flipped it rests on a dome and rocks
+function domeF(x,z){return Math.max(0,1-(x/0.061)**2)*Math.max(0,1-(z/0.09)**2);}
+function domeBox(w,h,d,r,m,x,y,z,zOff){
+  const g=new RoundedBoxGeometry(w,h,d,6,r), p=g.attributes.position;
+  for(let i=0;i<p.count;i++){const vy=p.getY(i); if(vy>0) p.setY(i,vy+BULGE*domeF(p.getX(i)+x,p.getZ(i)+zOff)*clamp(vy/(h/2)));}
+  g.computeVertexNormals();
+  const o=sh(new THREE.Mesh(g,m)); o.position.set(x,y,z); return o;
+}
+const lift=(x,z)=>BULGE*domeF(x,z);
+function buildPrinter(decor=false){
+  const g=new THREE.Group();
+  g.add(rbox(0.118,0.046,0.168,0.012,M.printer,0,0.023,0));
+  g.add(domeBox(0.114,0.034,0.066,0.01,M.printer,0,0.057,0.051,0.051));
+  g.add(box(0.046,0.0016,0.042,M.black,0,0.0745+lift(0,0.052),0.052));
+  g.add(box(0.034,0.0018,0.03,M.screen,0,0.0752+lift(0,0.053),0.053));
+  for(const x of[-0.043,0.043]) for(const z of[0.038,0.064]) g.add(rbox(0.016,0.004,0.017,0.0018,M.capDark,x,0.0745+lift(x,z),z));
+  g.add(rbox(0.03,0.004,0.008,0.0018,M.capDark,0,0.0745+lift(0,0.079),0.079));
+  g.add(box(0.1,0.004,0.1,M.coverInner,0,0.045,-0.034));
+  for(const s of[-1,1]){
+    g.add(box(0.009,0.026,0.104,M.printer,s*0.0545,0.059,-0.034));
+    g.add(at(cylX(0.012,s*0.046,s*0.0495,M.capLight,20),0,0.058,-0.03));
+  }
+  g.add(box(0.104,0.026,0.006,M.printer,0,0.059,-0.083));
+  g.add(at(cylX(0.006,-0.04,0.04,M.dark,16),0,0.061,0.012));
+  for(const [x,z] of TOP_HOLES) g.add(at(cylY(0.0085,0.046,BOSS_Y,M.printerBack,20),x,0,z));
+  for(const x of[-0.056,0.056]) for(const z of[-0.078,0.078]) g.add(rbox(0.018,0.072,0.022,0.007,M.rubber,x,0.037,z));
+  for(const s of[-1,1]) g.add(rbox(0.006,0.016,0.024,0.002,M.orange,s*0.0605,0.058,0.016));
+  const cover=new THREE.Group(); cover.position.set(0,0.046,-0.084); g.add(cover);
+  cover.add(domeBox(0.114,0.029,0.104,0.01,M.printer,0,0.0145,0.052,-0.032));
+  cover.add(box(0.1,0.002,0.09,M.coverInner,0,0.0002,0.05));
+  cover.add(at(cylX(0.0075,-0.045,0.045,M.rubber,16),0,0.004,0.096));
+  cover.add(box(0.096,0.003,0.004,M.black,0,0.0285+lift(0,0.016),0.1));
+  cover.add(rbox(0.07,0.004,0.02,0.0015,M.capDark,0,0.029+lift(0,-0.054),0.03));
+  cover.rotation.x=-COVER_OPEN;
+  // back face: battery door, label, rubber-foot seats
+  g.add(box(0.08,0.0012,0.1,M.printerBack,0,-0.0004,-0.003));
+  g.add(box(0.044,0.0014,0.026,M.sticker,0,-0.0007,0.012));
+  for(const [x,z] of FEET){
+    g.add(at(cylY(0.0075,-0.0012,0,M.capDark,20),x,0,z));
+    g.add(at(cylY(0.0048,-0.0016,0,M.rubber,16),x,0,z));
+  }
+  scene.add(g);
+  if(decor) return {g,cover};
+  const top=TOP_HOLES.map(([x,z])=>makeHole(g,x,BOSS_Y,z,false));
+  const back=BACK_HOLES.map(([x,z])=>makeHole(g,x,-0.0006,z,true));
+  return {g,top,back,cover};
+}
+const printers=[0,1,2,3,4].map(()=>buildPrinter());
+
+/* ---------- robot arm: analytic IK + tool-point correction ---------- */
+class Arm{
+  constructor(o){
+    Object.assign(this,o);
+    this.root=new THREE.Group(); this.root.position.set(...o.base); scene.add(this.root);
+    this.yaw=new THREE.Group(); this.root.add(this.yaw);
+    this.sh=new THREE.Group(); this.sh.position.y=o.h0; this.yaw.add(this.sh);
+    this.el=new THREE.Group(); this.el.position.x=o.L1; this.sh.add(this.el);
+    this.wr=new THREE.Group(); this.wr.position.x=o.L2; this.el.add(this.wr);
+    this.j5=new THREE.Group(); this.j5.position.x=o.Lw-0.05; this.wr.add(this.j5);
+    this.rl=new THREE.Group(); this.rl.position.x=0.05; this.j5.add(this.rl);
+    this.tcp=new THREE.Object3D(); this.rl.add(this.tcp);
+    o.skin(this);
+    const l=label(o.name); l.position.set(0,0.02,-0.17); this.root.add(l);
+  }
+  solveF(F,dir,roll){
+    const b=this.root.position;
+    const lx=F[0]-b.x, ly=F[1]-b.y, lz=F[2]-b.z;
+    const th=Math.atan2(-lz,lx), r=Math.hypot(lx,lz), y=ly-this.h0;
+    const c=Math.cos(-th), s=Math.sin(-th);
+    const dx=dir[0]*c+dir[2]*s, dy=dir[1], dz=-dir[0]*s+dir[2]*c;
+    const psi=-Math.asin(clamp(dz,-1,1)), phi=Math.atan2(dy,dx);
+    let wr=r-this.Lw*Math.cos(phi), wy=y-this.Lw*Math.sin(phi);
+    const L1=this.L1, L2=this.L2;
+    let d=Math.hypot(wr,wy);
+    const dmax=L1+L2-1e-4, dmin=Math.abs(L1-L2)+1e-3;
+    if(d>dmax){wr*=dmax/d;wy*=dmax/d;d=dmax;}
+    if(d<dmin){wr*=dmin/d;wy*=dmin/d;d=dmin;}
+    const q=Math.acos(clamp((d*d-L1*L1-L2*L2)/(2*L1*L2),-1,1));
+    const a2=Math.atan2(wy,wr)+Math.atan2(L2*Math.sin(q),L1+L2*Math.cos(q));
+    this.yaw.rotation.y=th; this.sh.rotation.z=a2; this.el.rotation.z=-q; this.wr.rotation.z=phi-a2+q;
+    this.j5.rotation.y=psi; this.rl.rotation.x=roll;
+  }
+  reach(P,dir,roll,tcp){
+    const F=[P[0],P[1],P[2]], v=new THREE.Vector3();
+    for(let i=0;i<14;i++){
+      this.solveF(F,dir,roll); this.root.updateMatrixWorld(true); tcp.getWorldPosition(v);
+      const ex=P[0]-v.x, ey=P[1]-v.y, ez=P[2]-v.z;
+      F[0]+=ex; F[1]+=ey; F[2]+=ez;
+      if(Math.abs(ex)+Math.abs(ey)+Math.abs(ez)<1e-7) break;
+    }
+    return F;
+  }
+}
+function capZ(g,r,z,dir,ring,center){g.add(cylZ(r,z,z+dir*0.004,ring,40));g.add(cylZ(r*0.76,z,z+dir*0.0065,center,40));}
+function skinFR3(a){
+  const W=M.frWhite, R=M.frRing, C=M.frCenter, off=0.09;
+  a.root.add(cylY(0.072,0,0.01,M.aluDark,40), cylY(0.064,0.01,0.075,W,48), cylY(0.0645,0.066,0.072,C,48));
+  a.yaw.add(cylY(0.056,0.075,a.h0-0.02,W,48));
+  a.sh.add(cylZ(0.058,-0.06,off+0.045,W,48)); capZ(a.sh,0.058,-0.06,-1,R,C); capZ(a.sh,0.058,off+0.045,1,R,C);
+  a.sh.add(at(cylXT(0.045,0.04,0.02,a.L1,W),0,0,off));
+  a.el.add(cylZ(0.05,-0.05,off+0.045,W,48)); capZ(a.el,0.05,-0.05,-1,R,C); capZ(a.el,0.05,off+0.045,1,R,C);
+  a.el.add(cylXT(0.04,0.033,0.02,a.L2-0.02,W));
+  a.wr.add(cylZ(0.04,-0.042,0.042,W,40)); capZ(a.wr,0.04,-0.042,-1,R,C); capZ(a.wr,0.04,0.042,1,R,C);
+  a.wr.add(cylX(0.035,0,a.Lw-0.05,W,32));
+  a.j5.add(cylY(0.04,-0.042,0.042,W,40), cylY(0.0405,0.038,0.042,R,40), cylY(0.03,0.04,0.0445,C,40));
+  a.j5.add(cylX(0.037,0,0.044,W,40), cylX(0.033,0.044,0.05,M.frFlange,40));
+}
+function skinRB5(a){
+  const L=M.rbLight, D=M.rbDark, K=M.rbCap, off=0.115;
+  const bg=new THREE.CylinderGeometry(0.07,0.095,0.075,48); bg.translate(0,0.0375,0);
+  a.root.add(sh(new THREE.Mesh(bg,M.rbBase)), cylY(0.071,0.075,0.088,K,48));
+  a.yaw.add(cylY(0.066,0.088,a.h0-0.03,L,48));
+  a.sh.add(cylZ(0.07,-0.064,off+0.06,L,48), cylZ(0.05,-0.068,-0.064,K,40), cylZ(0.05,off+0.06,off+0.064,K,40));
+  a.sh.add(at(cylX(0.047,0.05,a.L1-0.04,D,40),0,0,off), at(cylX(0.051,a.L1-0.06,a.L1-0.04,L,40),0,0,off));
+  a.el.add(cylZ(0.06,-0.056,off+0.056,L,48), cylZ(0.044,-0.06,-0.056,K,40), cylZ(0.044,off+0.056,off+0.06,K,40));
+  a.el.add(cylXT(0.042,0.036,0.045,a.L2-0.035,D,40));
+  a.wr.add(cylZ(0.046,-0.048,0.048,L,40), cylZ(0.034,-0.051,-0.048,K,32), cylZ(0.034,0.048,0.051,K,32));
+  a.wr.add(cylX(0.04,0,a.Lw-0.05,L,40));
+  a.j5.add(cylY(0.046,-0.048,0.048,L,40), cylY(0.034,0.048,0.051,K,32));
+  a.j5.add(cylX(0.042,0,0.042,L,40), cylX(0.032,0.042,0.05,M.steel,40));
+}
+const FR3={skin:skinFR3,h0:0.14,L1:0.28,L2:0.24,Lw:0.10};
+const RB5={skin:skinRB5,h0:0.17,L1:0.425,L2:0.392,Lw:0.11};
+
+/* ---------- end effectors ---------- */
+function buildGripper(a){
+  const t=new THREE.Group(); a.rl.add(t); const Lt=0.27; a.tcp.position.set(Lt,0,0);
+  t.add(cylX(0.034,0,0.012,M.aluDark), box(0.075,0.06,0.1,M.alu,0.05,0,0), box(0.012,0.064,0.104,M.aluDark,0.018,0,0));
+  t.add(at(cylY(0.006,0.03,0.05,M.blue,12),0.04,0,0.03), at(cylY(0.006,0.03,0.05,M.blue,12),0.06,0,0.03));
+  const rot=new THREE.Object3D(); rot.position.set(Lt,0,0); t.add(rot);
+  const pads=[], jaws=[];
+  for(const s of[-1,1]){
+    const j=new THREE.Group(); t.add(j);
+    j.add(box(0.024,0.03,0.032,M.aluDark,0.097,0,s*0.036));
+    j.add(at(cylZ(0.009,s*0.036,s*0.115,M.padWhite,16),0.1,0,0));
+    j.add(at(sh(new THREE.Mesh(new THREE.SphereGeometry(0.009,16,12),M.padWhite)),0.1,0,s*0.115));
+    j.add(at(cylX(0.009,0.1,Lt,M.padWhite,16),0,0,s*0.115));
+    j.add(at(sh(new THREE.Mesh(new THREE.SphereGeometry(0.009,16,12),M.padWhite)),Lt,0,s*0.115));
+    j.add(at(cylZ(0.015,s*0.115,s*0.097,M.padWhite,24),Lt,0,0));
+    if(s>0) j.add(box(0.032,0.038,0.022,M.aluDark,Lt,0,s*0.129));
+    const p=new THREE.Group(); p.position.set(Lt,0,s*0.097); j.add(p);
+    p.add(cylZ(0.013,0,-s*0.024,M.padWhite,24), cylZ(0.0135,-s*0.024,-s*0.032,M.rubber,24));
+    p.add(box(0.004,0.003,0.02,M.orange,0,0.0128,-s*0.012));
+    pads.push(p); jaws.push({j,s});
+  }
+  return {rot,
+    setOpen(o){for(const {j,s} of jaws) j.position.z=s*o;},
+    setFlip(ang){rot.rotation.z=-ang; for(const p of pads) p.rotation.z=-ang;}};
+}
+function addD405(t){
+  const c=new THREE.Group(); c.position.set(0.032,0,0); t.add(c);
+  c.add(box(0.012,0.03,0.03,M.aluDark,-0.012,0,0), rbox(0.023,0.042,0.042,0.004,M.d405), box(0.001,0.034,0.034,M.glass,0.0118,0,0));
+  for(const z of[-0.009,0.009]) c.add(at(cylX(0.0045,0.0115,0.013,M.dark,16),0,0,z));
+  const eye=new THREE.Object3D(); eye.position.x=0.012; c.add(eye);
+  const h=0.17, cone=new THREE.ConeGeometry(0.09,h,4,1,true); cone.rotateY(PI/4); cone.rotateZ(PI/2); cone.translate(h/2,0,0);
+  const scan=new THREE.Mesh(cone,M.scan); scan.visible=false; eye.add(scan);
+  return {eye,scan};
+}
+function addBracket(t,DY){
+  t.add(cylX(0.036,0,0.012,M.alu,32));
+  t.add(box(0.008,DY+0.075,0.05,M.alu,0.016,(DY-0.04)/2+0.0175,0));
+  t.add(box(0.03,0.05,0.05,M.alu,0.035,DY,0));
+}
+function buildChuteDriver(a){
+  const t=new THREE.Group(); a.rl.add(t); const Lt=0.24, DY=0.085; a.tcp.position.set(Lt,DY,0);
+  addBracket(t,DY);
+  t.add(at(cylX(0.022,0.02,0.14,M.capLight),0,DY,0), at(cylX(0.0225,0.06,0.07,M.ringDark),0,DY,0));
+  const collar=new THREE.Group(); collar.position.y=DY; t.add(collar);
+  collar.add(cylX(0.024,0.105,0.12,M.dark), box(0.012,0.006,0.008,M.orange,0.1125,0.024,0));
+  t.add(box(0.035,0.036,0.036,M.alu,0.1575,DY,0));
+  const fit=cylY(0.007,0,0.028,M.alu,16); fit.position.set(0.152,DY+0.018,0); fit.rotation.z=0.5; t.add(fit);
+  const entry=new THREE.Object3D(); entry.position.set(0.152-0.028*Math.sin(0.5),DY+0.018+0.028*Math.cos(0.5),0); t.add(entry);
+  const ctrl=new THREE.Object3D(); ctrl.position.set(entry.position.x-0.09*Math.sin(0.5),entry.position.y+0.09*Math.cos(0.5),0); t.add(ctrl);
+  t.add(at(cylX(0.009,0.175,Lt-0.01,M.alu),0,DY,0), at(cylX(0.0055,Lt-0.01,Lt-0.001,M.steel),0,DY,0));
+  const cam=addD405(t);
+  const carried=makeScrew(); carried.rotation.z=PI/2; carried.position.set(Lt+SCREW.head,DY,0); carried.visible=false; t.add(carried);
+  return {spin:collar,entry,ctrl,carried,...cam};
+}
+function buildMotorDriver(a){
+  const t=new THREE.Group(); a.rl.add(t); const Lt=0.215, DY=0.085; a.tcp.position.set(Lt,DY,0);
+  addBracket(t,DY);
+  t.add(at(cylX(0.025,0.02,0.13,M.dark),0,DY,0), at(cylX(0.0255,0.05,0.062,M.ringOrange),0,DY,0), at(cylX(0.018,0.13,0.165,M.alu),0,DY,0));
+  const chuck=new THREE.Group(); chuck.position.y=DY; t.add(chuck);
+  chuck.add(cylX(0.011,0.165,0.18,M.steel), box(0.01,0.004,0.006,M.orange,0.172,0.011,0), cylX(0.0028,0.18,Lt,M.steel,12));
+  const cam=addD405(t);
+  const carried=makeScrew(); carried.rotation.z=PI/2; carried.position.set(Lt+SCREW.head,DY,0); carried.visible=false; t.add(carried);
+  return {spin:chuck,carried,...cam};
+}
+
+/* ---------- robots ---------- */
+const fr1=new Arm({...FR3,name:'<b>FR3 #1</b> · holds printer',base:[S1X,TABLE_Y,-0.75]});
+const rb1=new Arm({...RB5,name:'<b>RB5 #1</b> · D405 + chute screwdriver',base:[S1X-0.42,TABLE_Y,-0.42]});
+const fr2=new Arm({...FR3,name:'<b>FR3 #2</b> · grip + flip',base:[S2X,TABLE_Y,-0.75]});
+const rb2=new Arm({...RB5,name:'<b>RB5 #2</b> · D405 + motor screwdriver',base:[S2X-0.42,TABLE_Y,-0.42]});
+const g1=buildGripper(fr1), g2=buildGripper(fr2);
+const d1=buildChuteDriver(rb1), d2=buildMotorDriver(rb2);
+
+/* ---------- feeder, presenter ---------- */
+const FEED_OUT=new THREE.Vector3();
+(function(){
+  const x=S1X-0.64, z=-0.84, g=new THREE.Group(); g.position.set(x,TABLE_Y,z); scene.add(g);
+  g.add(box(0.26,0.11,0.2,M.feeder,0,0.055,0), cylY(0.08,0.11,0.16,M.alu,32), cylY(0.068,0.13,0.161,M.dark,32));
+  g.add(box(0.05,0.03,0.04,M.alu,0.15,0.07,0.05), box(0.06,0.04,0.004,M.screen,0,0.06,0.102));
+  FEED_OUT.set(x+0.175,TABLE_Y+0.07,z+0.05);
+  const l=label('Screw feeder'); l.position.set(0,0.2,0); g.add(l);
+})();
+let hoseMesh=null;
+const hoseBullet=makeScrew(); hoseBullet.scale.setScalar(1.6); hoseBullet.visible=false; scene.add(hoseBullet);
+const PRES=new THREE.Vector3(S2X-0.66,TABLE_Y+0.05,-0.8);
+const presScrew=makeScrew(); presScrew.position.copy(PRES); scene.add(presScrew);
+(function(){
+  const g=new THREE.Group(); g.position.set(PRES.x+0.04,TABLE_Y,PRES.z); scene.add(g);
+  g.add(box(0.16,0.05,0.1,M.feeder,0,0.025,0), box(0.13,0.002,0.008,M.black,-0.01,0.0505,0), box(0.04,0.03,0.004,M.screen,0.05,0.025,0.051));
+  for(let i=1;i<5;i++){const s=makeScrew(); s.position.set(-0.04+i*0.018,0.05,0); g.add(s);}
+  const l=label('Screw presenter'); l.position.set(0,0.09,0); g.add(l);
+})();
+
+/* ---------- supply cart (infeed) and finished-goods tote (outfeed) ---------- */
+const CART={x:LOAD_X-0.68,z:0.36,top:0.74};
+const P0=new THREE.Vector3(CART.x,CART.top+0.045,CART.z);
+(function(){
+  const g=new THREE.Group(); g.position.set(CART.x,0,CART.z); scene.add(g);
+  g.add(box(0.5,0.025,0.42,M.cart,0,0.7,0), box(0.5,0.025,0.42,M.cart,0,0.2,0));
+  for(const x of[-0.23,0.23]) for(const z of[-0.19,0.19]){g.add(box(0.025,0.68,0.025,M.cart,x,0.37,z)); g.add(at(cylZ(0.035,-0.012,0.012,M.dark,16),x,0.035,z));}
+  g.add(box(0.46,0.01,0.38,M.tote,0,0.718,0));
+  for(const s of[-1,1]){g.add(box(0.46,0.08,0.01,M.tote,0,0.755,s*0.19)); g.add(box(0.01,0.08,0.38,M.tote,s*0.23,0.755,0));}
+  for(const dx of[0.12]){const d=buildPrinter(true); d.g.position.set(CART.x+dx+0.03,CART.top+0.045-0.02,CART.z); }
+  for(const dx of[-0.12]){const d=buildPrinter(true); d.g.position.set(CART.x+dx-0.02,CART.top+0.045-0.02,CART.z);}
+  const l=label('Printers to load'); l.position.set(0,0.95,0); g.add(l);
+})();
+P0.y=CART.top+0.025;
+const BIN={x:2.82,z:0,top:0.6};
+(function(){
+  const g=new THREE.Group(); g.position.set(BIN.x,0,BIN.z); scene.add(g);
+  g.add(box(0.5,0.02,0.5,M.tote,0,0.01,0));
+  for(const s of[-1,1]){g.add(box(0.5,BIN.top,0.02,M.tote,0,BIN.top/2,s*0.24)); g.add(box(0.02,BIN.top,0.5,M.tote,s*0.24,BIN.top/2,0));}
+  for(const [dx,dz,ry] of[[-0.08,-0.1,0.4],[0.09,0.08,-0.3]]){const d=buildPrinter(true); d.cover.rotation.x=0; d.g.rotation.set(PI,ry,0); d.g.position.set(BIN.x+dx,0.52,dz);}
+  const l=label('Finished printers'); l.position.set(0,0.72,0); g.add(l);
+})();
+
+/* ---------- operator ---------- */
+const UP=new THREE.Vector3(0,1,0);
+function limb(r0,r1,m){const g=new THREE.CylinderGeometry(r1,r0,1,16);g.translate(0,0.5,0);return sh(new THREE.Mesh(g,m));}
+const OP={x:LOAD_X-0.12,z:0.56};
+const human=(function(){
+  const root=new THREE.Group(); root.position.set(OP.x,0,OP.z); scene.add(root);
+  for(const s of[-1,1]){
+    root.add(at(limb(0.07,0.06,M.pants),s*0.1,0.06,0)); root.children.at(-1).scale.y=0.86;
+    root.add(rbox(0.1,0.06,0.24,0.02,M.shoe,s*0.1,0.03,-0.04));
+  }
+  root.add(rbox(0.32,0.14,0.2,0.04,M.pants,0,0.9,0));
+  const hip=new THREE.Group(); hip.position.y=0.92; root.add(hip);
+  const tg=new THREE.CylinderGeometry(0.2,0.165,0.52,24); tg.translate(0,0.27,0); hip.add(sh(new THREE.Mesh(tg,M.shirt)));
+  const vg=new THREE.CylinderGeometry(0.206,0.172,0.36,24,1,true); vg.translate(0,0.24,0); hip.add(sh(new THREE.Mesh(vg,M.vest)));
+  for(const y of[0.14,0.3]){const sg=new THREE.CylinderGeometry(0.2075-(0.36-y)*0.02,0.2075-(0.36-y)*0.02,0.025,24,1,true);sg.translate(0,y,0);hip.add(new THREE.Mesh(sg,M.stripe));}
+  hip.add(at(cylY(0.05,0.5,0.6,M.skin,16),0,0,0));
+  const head=sh(new THREE.Mesh(new THREE.SphereGeometry(0.1,24,18),M.skin)); head.position.y=0.69; hip.add(head);
+  const capm=sh(new THREE.Mesh(new THREE.SphereGeometry(0.104,24,12,0,PI*2,0,PI*0.5),M.cap)); capm.position.y=0.7; hip.add(capm);
+  hip.add(at(box(0.12,0.012,0.08,M.cap),0,0.705,-0.1));
+  const shoulders=[-1,1].map(s=>{const o=new THREE.Object3D();o.position.set(s*0.215,0.47,0);hip.add(o);return o;});
+  const arms=[-1,1].map(()=>{
+    const up=limb(0.05,0.045,M.shirt), fo=limb(0.043,0.036,M.skin), hand=sh(new THREE.Mesh(new THREE.SphereGeometry(0.042,16,12),M.skin));
+    scene.add(up,fo,hand); return {up,fo,hand};
+  });
+  const l=label('<b>Operator</b> · loads printers'); l.position.set(0,1.95,0); root.add(l);
+  return {root,hip,shoulders,arms};
+})();
+const UA=0.31, FA=0.3;
+const vS=new THREE.Vector3(), vE=new THREE.Vector3(), vH=new THREE.Vector3(), vP=new THREE.Vector3(), vD=new THREE.Vector3(), vT=new THREE.Vector3();
+function setSeg(m,a,b){vD.subVectors(b,a);const L=vD.length();m.position.copy(a);m.scale.set(1,Math.max(L,1e-4),1);m.quaternion.setFromUnitVectors(UP,vD.normalize());}
+function poseArm(i,target){
+  const s=i===0?-1:1, A=human.arms[i];
+  human.shoulders[i].getWorldPosition(vS);
+  vD.subVectors(target,vS); let L=vD.length(); const dir=vD.clone().normalize();
+  L=clamp(L,0.08,UA+FA-0.002);
+  const x=(UA*UA-FA*FA+L*L)/(2*L), h=Math.sqrt(Math.max(0,UA*UA-x*x));
+  vP.set(s*0.35,-0.35,0.25); human.hip.localToWorld(vP); vP.sub(vS); vP.addScaledVector(dir,-vP.dot(dir)).normalize();
+  vE.copy(vS).addScaledVector(dir,x).addScaledVector(vP,h);
+  vH.copy(vS).addScaledVector(dir,L);
+  setSeg(A.up,vS,vE); setSeg(A.fo,vE,vH); A.hand.position.copy(vH);
+}
+
+/* ---------- motion tracks (flange targets, tool direction) ---------- */
+const DOWN=[0,-1,0], FWD=[0,0,1];
+class Track{
+  constructor(arm,P,dir,tcp){this.arm=arm;this.k=[{t:0,p:arm.reach(P,dir,0,tcp||arm.tcp),d:[...dir]}];}
+  get last(){return this.k[this.k.length-1];}
+  move(t0,dur,{p,dir,tcp}={}){
+    const L=this.last, d=dir||L.d;
+    if(t0>L.t) this.k.push({t:t0,p:[...L.p],d:[...L.d]});
+    this.k.push({t:t0+dur,p:p?this.arm.reach(p,d,0,tcp||this.arm.tcp):[...L.p],d:[...d]});
+    return t0+dur;
+  }
+  at(t){
+    const k=this.k;
+    if(t<=k[0].t) return k[0];
+    for(let i=0;i<k.length-1;i++){
+      const a=k[i],b=k[i+1];
+      if(t<b.t){const u=b.t>a.t?ease(clamp((t-a.t)/(b.t-a.t))):1;
+        const d=[lerp(a.d[0],b.d[0],u),lerp(a.d[1],b.d[1],u),lerp(a.d[2],b.d[2],u)], n=Math.hypot(...d);
+        return {p:[lerp(a.p[0],b.p[0],u),lerp(a.p[1],b.p[1],u),lerp(a.p[2],b.p[2],u)],d:[d[0]/n,d[1]/n,d[2]/n]};}
+    }
+    return k[k.length-1];
+  }
+}
+const PY=BELT_Y+PZ, GY=PY+GRIP_Y, GY_FLIP=PY+PR.h+BULGE-GRIP_Y;
+const along=(h,n,s)=>[h[0]+n[0]*s,h[1]+n[1]*s,h[2]+n[2]*s];
+function above(h,dy){return [h[0],h[1]+dy,h[2]];}
+const T={};
+const holes1=TOP_HOLES.map(([x,z])=>({w:[S1X+x,PY+BOSS_Y,z]}));
+const PG1=[S1X,GY+0.12,-0.22], G1A=[S1X,GY,-0.22], G1=[S1X,GY,0];
+const PG2=[S2X,GY+0.12,-0.22], G2A=[S2X,GY,-0.22], G2=[S2X,GY,0];
+const HR1=[S1X-0.18,1.15,-0.12], HR2=[S2X-0.18,1.15,-0.12];
+const SCAN1=[S1X,PY+PR.h+0.17,-0.03];
+const presPick=[PRES.x,PRES.y+SCREW.head,PRES.z];
+const tr={fr1:new Track(fr1,PG1,FWD),fr2:new Track(fr2,PG2,FWD),rb1:new Track(rb1,HR1,DOWN)};
+const OFF2=new THREE.Matrix4(), REL2=new THREE.Matrix4(), APEX=new THREE.Vector3();
+const mT=new THREE.Matrix4(), mR=new THREE.Matrix4(), mR2=new THREE.Matrix4();
+// the flipped printer rolls on its crowned face: rotate about a point ROLL_R above the contact
+function tiltPose(fx,fz,out){
+  const px=APEX.x, py=APEX.y, pz=APEX.z;
+  mR.makeRotationX(fx); mR2.makeRotationZ(fz); mR.multiply(mR2);
+  return out.makeTranslation(px,py,pz).multiply(mR).multiply(mT.makeTranslation(-px,-py,-pz)).multiply(REL2);
+}
+const H2T=[];
+(function schedule(){
+  T.idxS=0; T.idxE=3.0;
+  // Station 2: grip low, lift while moving forward, roll forward 180°, set down, release
+  let u=tr.fr2.move(3.0,0.6,{p:G2A}); u=tr.fr2.move(u,0.8,{p:G2});
+  T.c2s=u; T.c2e=u+0.4;
+  u=tr.fr2.move(T.c2e+0.1,0.9,{p:[S2X,PY+0.2,0.04]}); T.flipS=u;
+  u=tr.fr2.move(u,2.0,{p:[S2X,PY+0.2,0.08]}); T.flipE=u;
+  u=tr.fr2.move(u,0.9,{p:[S2X,GY_FLIP,0.04]}); T.lowE=u;   // set down on the running belt and keep holding
+  fr2.solveF(tr.fr2.at(T.c2e).p,FWD,0); g2.setFlip(0); fr2.root.updateMatrixWorld(true);
+  OFF2.copy(g2.rot.matrixWorld).invert().multiply(new THREE.Matrix4().makeTranslation(S2X,PY,0));
+  fr2.solveF(tr.fr2.at(T.lowE).p,FWD,0); g2.setFlip(PI); fr2.root.updateMatrixWorld(true);
+  REL2.multiplyMatrices(g2.rot.matrixWorld,OFF2);
+  APEX.set(0,GRIP_Y,0).applyMatrix4(REL2);   // pad axis = tilt pivot while FR3 #2 holds it
+  // RB5 #2 timing (positions depend on each printer's tilt)
+  T.scanMoveS=T.lowE+0.3; T.capS=T.scanMoveS+1.3; T.filtS=T.capS+0.5; T.calcS=T.capS+1.9; T.alignS=T.capS+2.5;
+  for(let i=0;i<4;i++){
+    const s=T.alignS+i*3.18;
+    H2T.push({s,pick:s+0.73,preE:s+1.46,corrS:s+1.46,corrE:s+2.06,dS:s+2.31,dE:s+2.96,detect:T.calcS+0.1+i*0.12});
+  }
+  T.rb2Done=T.alignS+4*3.18;
+  // FR3 #2 lets go only after the last back screw
+  T.o2s=T.rb2Done+0.1; T.o2e=T.o2s+0.4;
+  u=tr.fr2.move(T.o2e,0.7,{p:[S2X,GY_FLIP,-0.22]}); T.fr2Back=u; tr.fr2.move(u,1.0,{p:PG2});
+  // Station 1: clamp, scan, chute-fed screws, release
+  u=tr.fr1.move(10.6,0.6,{p:G1A}); u=tr.fr1.move(u,0.8,{p:G1});
+  T.c1s=u; T.c1e=u+0.4;
+  let t=tr.rb1.move(T.c1e-0.1,1.3,{p:SCAN1,tcp:d1.eye});
+  T.scan1s=t; T.scan1e=t+1.4;
+  holes1.forEach((h,i)=>{h.detect=T.scan1s+0.3+i*0.22;});
+  t=T.scan1e;
+  for(const h of holes1){
+    h.feedS=t; h.feedE=t+0.6;
+    t=tr.rb1.move(t,0.7,{p:above(h.w,SCREW_L+0.05)});
+    t=tr.rb1.move(t,0.35,{p:above(h.w,SCREW_L)});
+    h.dS=t; t=tr.rb1.move(t,0.75,{p:above(h.w,SCREW.head)}); h.dE=t;
+    t=tr.rb1.move(t,0.3,{p:above(h.w,SCREW_L+0.05)});
+  }
+  T.rb1Done=t; tr.rb1.move(t,1.2,{p:HR1});
+  T.o1s=t+0.1; T.o1e=T.o1s+0.4;
+  u=tr.fr1.move(T.o1e,0.6,{p:G1A}); tr.fr1.move(u,0.8,{p:PG1});
+  T.opS=18.6; T.opGrab=19.8; T.opLift=20.2; T.opLow=21.6; T.opRel=22.5; T.opBack=22.8; T.opE=24.0;
+})();
+
+/* ---------- each printer settles at its own random tilt ---------- */
+const S2=new Map();
+const qX=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),PI);
+function s2Data(serial){
+  if(S2.has(serial)) return S2.get(serial);
+  const r=rng((serial+5000)*7919+13);
+  const tx=(r()<0.5?-1:1)*(3+r()*4.5)/DEG, tz=(r()<0.5?-1:1)*(2.5+r()*4)/DEG;
+  const wob={a:(4+r()*3)/DEG, fx:6+r()*2, fz:4.6+r()*1.8};
+  const Mx=tiltPose(tx,tz,new THREE.Matrix4());
+  const nv=new THREE.Vector3(0,-1,0).transformDirection(Mx);
+  const holes=BACK_HOLES.map(([x,z])=>{const v=new THREE.Vector3(x,0,z).applyMatrix4(Mx);return [v.x,v.y,v.z];});
+  const center=new THREE.Vector3(0,0,0).applyMatrix4(Mx);
+  const q=new THREE.Quaternion().setFromRotationMatrix(Mx).multiply(qX).invert();
+  const crookQ=new THREE.Quaternion().setFromUnitVectors(UP,UP.clone().applyQuaternion(q));
+  const d={serial,tx,tz,wob,M:Mx,n:[nv.x,nv.y,nv.z],holes,center,scan:[center.x,center.y+0.17,center.z],crookQ,plans:{},corrUsed:null};
+  d.depth=buildDepth(d);
+  S2.set(serial,d); if(S2.size>12) S2.delete(S2.keys().next().value);
+  return d;
+}
+function rb2Plan(d,corr){
+  const key=corr?'on':'off'; if(d.plans[key]) return d.plans[key];
+  const tk=new Track(rb2,HR2,DOWN);
+  tk.move(T.scanMoveS,1.3,{p:d.scan,dir:DOWN,tcp:d2.eye});
+  const TOOL=d.n.map(v=>-v);
+  H2T.forEach((h,i)=>{
+    const w=d.holes[i];
+    tk.move(h.s,0.55,{p:above(presPick,0.05),dir:DOWN});
+    tk.move(h.s+0.55,0.18,{p:presPick});
+    tk.move(h.pick,0.18,{p:above(presPick,0.05)});
+    tk.move(h.s+0.91,0.55,{p:above(w,SCREW_L+0.06),dir:DOWN});      // vertical hover = the uncorrected pose
+    if(corr){
+      tk.move(h.corrS,h.corrE-h.corrS,{p:along(w,d.n,SCREW_L+0.05),dir:TOOL});    // pose correction onto the surface normal
+      tk.move(h.corrE,0.25,{p:along(w,d.n,SCREW_L)});
+      tk.move(h.dS,0.65,{p:along(w,d.n,SCREW.head)});
+      tk.move(h.dE,0.22,{p:along(w,d.n,SCREW_L+0.05)});
+    }else{
+      tk.move(h.corrE,0.25,{p:above(w,SCREW_L)});
+      tk.move(h.dS,0.65,{p:above(w,SCREW.head+0.006)});
+      tk.move(h.dE,0.22,{p:above(w,SCREW_L+0.06)});
+    }
+  });
+  tk.move(T.rb2Done,1.0,{p:HR2,dir:DOWN});
+  return d.plans[key]=tk;
+}
+
+/* ---------- synthetic depth data for the 4 rubber-foot ROIs ---------- */
+function buildDepth(d){
+  const camY=d.scan[1], r=rng(d.serial*31+42);
+  const pts=FEET.map(([x,z])=>new THREE.Vector3(x,0,z).applyMatrix4(d.M));
+  const byZ=[...pts.keys()].sort((a,b)=>pts[a].z-pts[b].z), byX=[...pts.keys()].sort((a,b)=>pts[a].x-pts[b].x);
+  const pick={T:byZ[0],B:byZ[3],L:byX[0],R:byX[3]};
+  const Dc=(camY-d.center.y)*1000;
+  const rois=['T','B','L','R'].map((k,ri)=>{
+    const p=pts[pick[k]], trueD=(camY-p.y)*1000, N=320, vals=[];
+    for(let i=0;i<N;i++){
+      if(r()<0.24){vals.push(null);continue;}
+      let v=trueD+2.6*Math.sin(i/7+ri)+1.6*gauss(r);
+      if(r()<0.2) v+=(r()<0.5?-1:1)*(7+r()*12);
+      vals.push(v);
+    }
+    const valid=vals.filter(v=>v!==null), mean=valid.reduce((a,b)=>a+b,0)/valid.length;
+    const sd=Math.sqrt(valid.reduce((a,b)=>a+(b-mean)**2,0)/valid.length);
+    const kept=valid.filter(v=>Math.abs(v-mean)<=sd), avg=kept.reduce((a,b)=>a+b,0)/kept.length;
+    return {k,p,vals,N,valid:valid.length,mean,sd,kept:kept.length,avg,z:Dc-avg};
+  });
+  const R=Object.fromEntries(rois.map(o=>[o.k,o]));
+  const H=Math.abs(R.B.p.z-R.T.p.z)*1000, W=Math.abs(R.R.p.x-R.L.p.x)*1000;
+  return {rois,R,H,W,tx:Math.atan((R.T.z-R.B.z)/H)*DEG,ty:Math.atan((R.R.z-R.L.z)/W)*DEG,camY,frame:null};
+}
+
+/* ---------- 3D overlays: estimated plane, pose correction ---------- */
+const tiltViz=new THREE.Group(); tiltViz.matrixAutoUpdate=false; scene.add(tiltViz);
+const planeMesh=new THREE.Mesh(new THREE.PlaneGeometry(0.15,0.21),M.plane); planeMesh.rotation.x=PI/2; planeMesh.position.y=-0.004; tiltViz.add(planeMesh);
+const roiMarks=FEET.map(([x,z])=>{const f=squareFrame(0.022,0.002,M.roi,0);const g=new THREE.Group();g.position.set(x,-0.0018,z);g.rotation.x=PI;g.add(f);tiltViz.add(g);return g;});
+const planeLbl=label('estimated surface plane','lbl tilt'); planeLbl.position.set(0,-0.03,-0.13); tiltViz.add(planeLbl);
+const normalArrow=new THREE.ArrowHelper(new THREE.Vector3(0,1,0),new THREE.Vector3(),0.2,0x22b357,0.026,0.014); scene.add(normalArrow);
+const toolArrow=new THREE.ArrowHelper(new THREE.Vector3(0,1,0),new THREE.Vector3(),0.2,0x2f6fd0,0.026,0.014); scene.add(toolArrow);
+const nLbl=label('<b style="color:#22b357">surface normal</b> vs <b style="color:#2f6fd0">tool axis</b>','lbl'); scene.add(nLbl);
+const ghostMat=new THREE.MeshBasicMaterial({color:0xff8a1a,transparent:true,opacity:0.5,depthWrite:false});
+const ghost=(function(){
+  const g=new THREE.Group(); g.matrixAutoUpdate=false; scene.add(g); const DY=0.085, Lt=0.215;
+  const m=o=>{o.material=ghostMat;o.castShadow=false;o.receiveShadow=false;return o;};
+  g.add(m(box(0.008,DY+0.075,0.05,ghostMat,0.016,(DY-0.04)/2+0.0175,0)), m(box(0.023,0.042,0.042,ghostMat,0.032,0,0)));
+  g.add(m(at(cylX(0.025,0.02,0.13,ghostMat),0,DY,0)), m(at(cylX(0.018,0.13,0.165,ghostMat),0,DY,0)), m(at(cylX(0.0035,0.165,Lt,ghostMat,12),0,DY,0)));
+  const l=label('','lbl'); l.position.set(0.05,DY+0.05,0); g.add(l); g.lbl=l;
+  return g;
+})();
+
+/* ---------- labels ---------- */
+for(const [x,txt] of [[S1X,'Station 1 · top screws, cover open'],[S2X,'Station 2 · flip, tilt check, back screws']]){
+  const l=label(txt,'lbl station'); l.position.set(x,BELT_Y-0.12,0.33); scene.add(l);
+}
+
+/* ---------- printer state per age in the line ---------- */
+let correction=true;
+const tmpM=new THREE.Matrix4(), tmpS=new THREE.Vector3(), tmpM2=new THREE.Matrix4(), tmpQ=new THREE.Quaternion();
+const LOAD_CURVE=new THREE.CatmullRomCurve3([P0.clone(),new THREE.Vector3(P0.x+0.06,1.06,P0.z-0.05),new THREE.Vector3(LOAD_X-0.03,1.0,0.12),new THREE.Vector3(LOAD_X,PY+0.06,0.01),new THREE.Vector3(LOAD_X,PY,0)],false,'centripetal');
+const ACC=0.3, AB=VBELT/ACC;
+function hop(t){const tEnd=PITCH/VBELT+ACC; if(t<=0) return 0; if(t>=tEnd) return PITCH; if(t<ACC) return 0.5*AB*t*t; if(t<tEnd-ACC) return 0.5*AB*ACC*ACC+VBELT*(t-ACC); const r=tEnd-t; return PITCH-0.5*AB*r*r;}
+function runDist(t){if(t<=0) return 0; if(t<ACC) return 0.5*AB*t*t; return 0.5*AB*ACC*ACC+VBELT*(t-ACC);}
+const idx=t=>hop(t)/PITCH;
+COL.bad=new THREE.Color(0xe0332b);
+function holeIdle(h){h.screw.visible=false;h.det.visible=false;h.ringMat.color.copy(COL.idle);}
+function holeDone(h,crook){
+  h.screw.visible=true;h.det.visible=false;
+  if(crook){h.screw.quaternion.copy(crook);h.screw.position.y=SCREW.shank*0.55;h.ringMat.color.copy(COL.bad);}
+  else{h.screw.quaternion.identity();h.screw.position.y=0;h.ringMat.color.copy(COL.done);}
+}
+function holeLive(spec,h,t,crook){
+  const k=clamp((t-spec.dS)/(spec.dE-spec.dS));
+  h.screw.visible=t>=spec.dS;
+  if(h.screw.visible){
+    if(crook){h.screw.quaternion.copy(crook);h.screw.rotateY(-k*PI*6);h.screw.position.y=SCREW.shank*(1-0.45*ease(k));}
+    else{h.screw.quaternion.identity();h.screw.rotateY(-k*PI*10);h.screw.position.y=SCREW.shank*(1-ease(k));}
+  }
+  h.det.visible=t>=spec.detect&&t<spec.dS;
+  h.ringMat.color.copy(t>=spec.dE?(crook?COL.bad:COL.done):(t>=spec.detect?COL.found:COL.idle));
+}
+function rockAngles(d,t){   // belt stopped: set down on its crowned face, it rocks inside the rotary pads and settles at a random tilt
+  const s=Math.max(0,t-T.lowE), e=Math.exp(-0.9*s), g=1-Math.exp(-2.2*s), w=d.wob;
+  let ax=d.tx*g+w.a*e*Math.sin(w.fx*s)*Math.sign(d.tx), az=d.tz*g+w.a*0.6*e*Math.sin(w.fz*s);
+
+  if(d.corrUsed===false) for(const h of H2T){ if(t>=h.dS&&t<h.dE+0.6){const k=(t-h.dS)/(h.dE-h.dS+0.6); const j=Math.sin(PI*k)*Math.exp(-2*k)*3.2/DEG; ax+=j*Math.sign(d.tx); az+=j*0.7*Math.sign(d.tz);} }
+  return [ax,az];
+}
+function rideWobble(t,serial,amp){   // rocking while the belt runs; dies out once it stops
+  const env=t<=0?0:(t<T.idxE?Math.min(1,t/0.35):Math.exp(-4.5*(t-T.idxE)));
+  const a=amp*env; return [a*Math.sin(t*9.3+serial*1.7), a*0.8*Math.sin(t*7.1+serial*2.3+1)];
+}
+const eul=new THREE.Euler();
+function uprightPose(P,x,t,serial){
+  const [ax,az]=rideWobble(t,serial,2.6/DEG);
+  P.position.set(x,PY+0.06*Math.abs(Math.sin(az))+0.08*Math.abs(Math.sin(ax)),0); P.quaternion.setFromEuler(eul.set(ax,0,az));
+}
+function updatePrinter(pr,age,t){
+  const P=pr.g; P.visible=true; let cover=COVER_OPEN;
+  const serial=cycles-age;
+  if(age===0){
+    if(t<T.opLift){P.position.copy(P0);P.quaternion.identity();}
+    else if(t<T.opRel){P.position.copy(LOAD_CURVE.getPoint(ease(clamp((t-T.opLift)/(T.opRel-T.opLift)))));P.quaternion.identity();}
+    else{P.position.set(LOAD_X,PY,0);P.quaternion.identity();}
+    P.updateMatrixWorld(true);
+    pr.top.forEach(holeIdle); pr.back.forEach(holeIdle);
+  }else if(age===1){
+    uprightPose(P,LOAD_X+PITCH*idx(t),t,serial); P.updateMatrixWorld(true);
+    holes1.forEach((s,i)=>holeLive(s,pr.top[i],t,null)); pr.back.forEach(holeIdle);
+  }else if(age===2){
+    const d=s2Data(serial);
+    if(t>=H2T[0].dS&&d.corrUsed===null) d.corrUsed=correction;
+    if(t<H2T[0].dS) d.corrUsed=null;
+    pr.top.forEach(h=>holeDone(h,null));
+    if(t<T.c2e){uprightPose(P,S1X+PITCH*idx(t),t,serial);}
+    else if(t<T.lowE){tmpM.multiplyMatrices(g2.rot.matrixWorld,OFF2);tmpM.decompose(P.position,P.quaternion,tmpS);}
+    else{const [ax,az]=rockAngles(d,t); tiltPose(ax,az,tmpM); tmpM.decompose(P.position,P.quaternion,tmpS);}
+    cover=COVER_OPEN*(1-seg(t,T.flipS+0.35,T.flipS+1.4));
+    P.updateMatrixWorld(true);
+    const crook=(d.corrUsed??correction)?null:d.crookQ;
+    H2T.forEach((s,i)=>holeLive(s,pr.back[i],t,crook));
+  }else if(age===3||age===4){
+    // finished: rides the belt out, rocking hard on its crowned face; on the next index it drops into the tote
+    const d=s2Data(serial), [wa,wz]=rideWobble(t,serial,4.5/DEG);
+    const dx=(age===3?0:PITCH)+PITCH*idx(t), x=S2X+dx;
+    if(x>2.8){P.visible=false;return;}
+    tiltPose(d.tx+wa,d.tz+wz,tmpM); tmpM2.makeTranslation(dx,0,0).multiply(tmpM);
+    tmpM2.decompose(P.position,P.quaternion,tmpS);
+    if(x>2.45){const v=(x-2.45)/0.3; P.position.y-=0.4*v*v; P.rotateZ(-0.7*v);}
+    cover=0; P.updateMatrixWorld(true);
+    pr.top.forEach(h=>holeDone(h,null)); const crook=(d.corrUsed??correction)?null:d.crookQ; pr.back.forEach(h=>holeDone(h,crook));
+  }else{ P.visible=false; return; }
+  pr.cover.rotation.x=-cover;
+  pr.cover.updateMatrixWorld(true);
+}
+
+/* ---------- per-frame state ---------- */
+const v1=new THREE.Vector3(), v2=new THREE.Vector3(), v3=new THREE.Vector3(), vA=new THREE.Vector3(), vB=new THREE.Vector3(), vN=new THREE.Vector3(), vX=new THREE.Vector3();
+function scanVis(d,t,s,e){
+  const on=t>s-0.05&&t<e+0.2; d.scan.visible=on;
+  if(on){const f=Math.min(seg(t,s-0.05,s+0.25),1-seg(t,e-0.1,e+0.2));M.scan.opacity=0.1+0.12*f*(0.6+0.4*Math.sin(t*14));}
+}
+function updateHose(t){
+  d1.entry.getWorldPosition(v1); d1.ctrl.getWorldPosition(v2);
+  v3.copy(FEED_OUT).lerp(v1,0.5); v3.y=Math.max(FEED_OUT.y,v1.y)+0.22;
+  const curve=new THREE.CatmullRomCurve3([FEED_OUT.clone(),FEED_OUT.clone().add(new THREE.Vector3(0.08,0.12,0.02)),v3.clone(),v2.clone(),v1.clone()],false,'centripetal');
+  const geo=new THREE.TubeGeometry(curve,64,0.006,8,false);
+  if(!hoseMesh){hoseMesh=new THREE.Mesh(geo,M.hose);hoseMesh.castShadow=true;scene.add(hoseMesh);}
+  else{hoseMesh.geometry.dispose();hoseMesh.geometry=geo;}
+  let bullet=false;
+  for(const h of holes1) if(t>=h.feedS&&t<h.feedE){bullet=true;hoseBullet.position.copy(curve.getPointAt(clamp((t-h.feedS)/(h.feedE-h.feedS))));}
+  hoseBullet.visible=bullet;
+}
+const hipIdle=[new THREE.Vector3(),new THREE.Vector3()];
+function updateHuman(t,pr){
+  const yawCart=Math.atan2(-(P0.x-OP.x),-(P0.z-OP.z));
+  let yaw=0, lean=0;
+  if(t>=T.opS&&t<T.opE){
+    yaw=yawCart*(seg(t,T.opS,T.opGrab-0.3)-seg(t,T.opLift,T.opLow));
+    lean=0.38*seg(t,T.opS,T.opGrab)-0.18*seg(t,T.opLift,T.opLift+0.6)+0.32*seg(t,T.opLift+0.8,T.opRel-0.1)-0.52*seg(t,T.opBack,T.opE);
+  }
+  human.hip.rotation.set(0,0,0); human.hip.rotation.y=yaw; human.hip.rotateX(-Math.max(0,lean));
+  human.hip.updateMatrixWorld(true);
+  for(let i=0;i<2;i++){
+    const s=i===0?-1:1;
+    hipIdle[i].set(s*0.25,0.02,0.02); human.hip.localToWorld(hipIdle[i]);
+    vT.set(s*0.068,0.04,0); pr.g.localToWorld(vT);
+    let target=hipIdle[i];
+    if(t>=T.opS&&t<T.opGrab){target=vT.clone().lerp(hipIdle[i],1-seg(t,T.opS,T.opGrab));}
+    else if(t>=T.opGrab&&t<T.opRel){target=vT;}
+    else if(t>=T.opRel&&t<T.opE){target=vT.clone().add(new THREE.Vector3(s*0.03,0.02,0.05)).lerp(hipIdle[i],seg(t,T.opBack,T.opE));}
+    poseArm(i,target);
+  }
+}
+function updateCorrectionViz(t,d,pr){
+  let hi=-1; H2T.forEach((h,i)=>{if(t>=h.preE-0.3&&t<h.dE+0.2) hi=i;});
+  const on=hi>=0;
+  normalArrow.visible=toolArrow.visible=nLbl.visible=on; ghost.visible=ghost.lbl.visible=on&&t>=H2T[Math.max(0,hi)].corrS;
+  if(!on) return;
+  const hole=pr.back[hi].grp;
+  hole.getWorldPosition(vA); vN.set(0,1,0).applyQuaternion(hole.getWorldQuaternion(tmpQ)).normalize();
+  normalArrow.position.copy(vA); normalArrow.setDirection(vN);
+  nLbl.position.copy(vA).addScaledVector(vN,0.22);
+  rb2.tcp.getWorldPosition(vB); vX.set(1,0,0).transformDirection(rb2.rl.matrixWorld);
+  toolArrow.position.copy(vB); toolArrow.setDirection(vX.clone().negate());
+  // ghost = the other pose: vertical (uncorrected) when correction is on, the required pose when it is off
+  const target=correction?new THREE.Vector3(0,-1,0):vN.clone().negate();
+  tmpQ.setFromUnitVectors(vX,target);
+  mR.makeRotationFromQuaternion(tmpQ);
+  ghost.matrix.makeTranslation(vB.x,vB.y,vB.z).multiply(mR).multiply(mT.makeTranslation(-vB.x,-vB.y,-vB.z)).multiply(rb2.rl.matrixWorld);
+  ghost.lbl.element.textContent=correction?'uncorrected (vertical) pose':'required pose';
+  ghost.updateMatrixWorld(true);
+}
+
+let cycles=0;
+function applyTime(t){
+  const d=s2Data(cycles-2);
+  const plan=rb2Plan(d,correction);
+  for(const [arm,track] of [[fr1,tr.fr1],[fr2,tr.fr2],[rb1,tr.rb1],[rb2,plan]]){const s=track.at(t);arm.solveF(s.p,s.d,0);}
+  g1.setOpen(0.035*(1-seg(t,T.c1s,T.c1e))+0.035*seg(t,T.o1s,T.o1e)); g1.setFlip(0);
+  g2.setOpen(0.035*(1-seg(t,T.c2s,T.c2e))+0.035*seg(t,T.o2s,T.o2e));
+  g2.setFlip(t<T.fr2Back?PI*seg(t,T.flipS,T.flipE):PI*(1-seg(t,T.fr2Back,T.fr2Back+1.1)));
+  scene.updateMatrixWorld(true);
+  const slot=a=>printers[((a-cycles)%5+5)%5];
+  for(let a=0;a<5;a++) updatePrinter(slot(a),a,t);
+  updateHuman(t,slot(0));
+
+  let top=0, back=0, spin1=0, carry1=false, spin2=0, carry2=false, presHidden=false;
+  holes1.forEach(h=>{if(t>=h.dE) top++; if(t>=h.dS&&t<h.dE) spin1=(t-h.dS)*40; if(t>=h.feedE&&t<h.dS) carry1=true;});
+  H2T.forEach(h=>{if(t>=h.dE) back++; if(t>=h.dS&&t<h.dE) spin2=(t-h.dS)*40; if(t>=h.pick&&t<h.dS) carry2=true; if(t>=h.pick&&t<h.pick+0.7) presHidden=true;});
+  d1.spin.rotation.x=spin1; d1.carried.visible=carry1;
+  d2.spin.rotation.x=spin2; d2.carried.visible=carry2; presScrew.visible=!presHidden;
+  scanVis(d1,t,T.scan1s,T.scan1e);
+  scanVis(d2,t,T.capS,T.calcS);
+  updateHose(t);
+
+  tiltViz.matrix.copy(d.M);
+  roiMarks.forEach(m=>m.visible=t>=T.capS&&t<T.alignS+0.6);
+  planeMesh.visible=planeLbl.visible=t>=T.calcS&&t<T.alignS+1.6;
+  scene.updateMatrixWorld(true);
+  updateCorrectionViz(t,d,slot(2));
+
+  beltTex.offset.x=-((cycles+idx(t))*PITCH)/TILE;
+  updateOmron(t);
+  updateUI(t,top,back,d);
+  updateDepthPanel(t,d);
+}
+
+/* ---------- depth panel ---------- */
+const dImg=document.getElementById('dImg'), dPlot=document.getElementById('dPlot');
+const dCtx=dImg.getContext('2d'), pCtx=dPlot.getContext('2d');
+const IMG_SCALE=1200, IW=dImg.width, IH=dImg.height;
+function depthFrame(d){
+  if(d.depth.frame) return d.depth.frame;
+  const c=document.createElement('canvas'); c.width=IW; c.height=IH; const x=c.getContext('2d'); const img=x.createImageData(IW,IH); const r=rng(d.serial*13+11);
+  const n=new THREE.Vector3(...d.n), cen=d.center, camY=d.depth.camY;
+  const hw=0.059*IMG_SCALE, hh=0.084*IMG_SCALE;
+  const stops=[[0.10,[40,24,92]],[0.45,[52,58,140]],[0.7,[48,104,168]],[1,[64,160,170]]];
+  const cmap=v=>{v=clamp(v);for(let i=1;i<stops.length;i++){if(v<=stops[i][0]){const a=stops[i-1],b=stops[i],u=(v-a[0])/(b[0]-a[0]);return a[1].map((c,j)=>c+(b[1][j]-c)*u);}}return stops[3][1];};
+  let streak=0;
+  for(let j=0;j<IH;j++) for(let i=0;i<IW;i++){
+    const dx=(i-IW/2)/IMG_SCALE, dz=(j-IH/2)/IMG_SCALE, inside=Math.abs(i-IW/2)<hw&&Math.abs(j-IH/2)<hh;
+    const depth=inside?(camY-(cen.y-(n.x*dx+n.z*dz)/n.y))*1000:(camY-BELT_Y)*1000+((i*7+j*3)%11)*0.2;
+    let v=1-(depth-150)/110; v+=0.04*gauss(r)+0.03*Math.sin(j*0.35+i*0.02);
+    let col=cmap(v);
+    if(r()<0.004) streak=8+r()*30;
+    if(streak>0){streak--;col=[30,18,66];} else if(r()<(inside?0.2:0.08)) col=[26,16,60];
+    if(r()<0.0009) col=r()<0.5?[70,210,120]:[220,200,60];
+    const k=(j*IW+i)*4; img.data[k]=col[0];img.data[k+1]=col[1];img.data[k+2]=col[2];img.data[k+3]=255;
+  }
+  x.putImageData(img,0,0);
+  return d.depth.frame=c;
+}
+const dRows=document.getElementById('dRows');
+const fmtA=a=>`${a>=0?'+':'−'}${Math.abs(a).toFixed(1)}°`;
+const dRes=document.getElementById('dRes'), dChip=document.getElementById('dChip'), depthEl=document.getElementById('depth'), dPlotCap=document.getElementById('dPlotCap');
+let lastPhase='', lastSerial=null, rowEls=[];
+function cssVar(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
+let PC={};
+function readPalette(){PC={fg:cssVar('--fg'),muted:cssVar('--muted'),line:cssVar('--line'),ok:cssVar('--ok'),roi:cssVar('--roi'),sigma:cssVar('--sigma'),mean:cssVar('--mean'),kept:cssVar('--kept'),bg:cssVar('--plot-bg'),accent:cssVar('--accent')};}
+readPalette();
+function updateDepthPanel(t,d){
+  const vis=t>=T.capS-0.6&&t<T.rb2Done+0.4;
+  depthEl.classList.toggle('off',!vis);
+  depthEl.classList.toggle('compact',t>=T.alignS+0.5);
+  if(!vis) return;
+  const D=d.depth;
+  if(d.serial!==lastSerial){
+    lastSerial=d.serial; lastPhase='';
+    dRows.innerHTML=D.rois.map(o=>`<tr><td>${o.k}</td><td>${o.valid}/${o.N}</td><td>${o.kept}</td><td>${o.avg.toFixed(1)}</td><td>${o.z>=0?'+':'−'}${Math.abs(o.z).toFixed(2)}</td></tr>`).join('');
+    rowEls=[...dRows.querySelectorAll('tr')];
+  }
+  let phase, chipCls;
+  if(t<T.capS){phase='Moving to scan pose';chipCls='';}
+  else if(t<T.filtS){phase='Capturing depth';chipCls='work';}
+  else if(t<T.calcS){phase='Filtering outliers';chipCls='work';}
+  else if(t<T.alignS){phase='Fitting surface plane';chipCls='work';}
+  else {phase=correction?'Pose correction on':'Pose correction off';chipCls=correction?'ok':'bad';}
+  const key=phase+'|'+correction;
+  if(key!==lastPhase){
+    lastPhase=key; dChip.textContent=`Printer #${d.serial+100} · ${phase}`; dChip.className='chip '+chipCls;
+    const R=D.R;
+    if(t>=T.calcS){
+      dRes.innerHTML=`<div>θx = tan⁻¹((z<sub>T</sub> − z<sub>B</sub>) / H) &nbsp;·&nbsp; θy = tan⁻¹((z<sub>R</sub> − z<sub>L</sub>) / W)</div>
+        <div><b>Surface plane estimated → pose correction sent to RB5 #2</b></div>
+        <div class="note">${t<T.alignS?'Each printer rocks to a different tilt, so this is measured fresh for every unit.':correction?'RB5 #2 hovers vertically, then rotates its tool onto the surface normal before each screw.':'With correction off the tool stays vertical: screws enter at an angle and the printer gets pushed.'}</div>`;
+    }else{
+      dRes.innerHTML=`<div class="note">The crowned face rocks the printer to a random tilt. Dark plastic leaves dead pixels and outliers; pixels outside ±1σ of each ROI mean are dropped.</div>`;
+    }
+  }
+  let ai;
+  if(t<T.filtS) ai=-1;
+  else if(t<T.calcS) ai=Math.min(3,Math.floor((t-T.filtS)/((T.calcS-T.filtS)/4)));
+  else ai=Math.floor((t-T.calcS)/1.6)%4;
+  rowEls.forEach((r,i)=>r.classList.toggle('on',i===ai));
+  if(depthEl.classList.contains('compact')) return;
+  const toPx=p=>[IW/2+(p.x-d.center.x)*IMG_SCALE, IH/2+(p.z-d.center.z)*IMG_SCALE];
+  dCtx.drawImage(depthFrame(d),0,0);
+  if(t<T.filtS){const y=IH*clamp((t-T.capS)/(T.filtS-T.capS)); dCtx.fillStyle='rgba(0,0,0,0.55)'; dCtx.fillRect(0,y,IW,IH-y); dCtx.fillStyle=PC.accent; dCtx.fillRect(0,y-1,IW,2);}
+  dCtx.lineWidth=2;
+  D.rois.forEach((o,i)=>{
+    const [px,py]=toPx(o.p), s=22;
+    dCtx.strokeStyle=i===ai?'#ffd84a':'#ff3b30'; dCtx.strokeRect(px-s/2,py-s/2,s,s);
+    dCtx.fillStyle='#ffffff'; dCtx.font='600 15px "IBM Plex Mono", monospace'; dCtx.fillText(o.k,px+s/2+3,py+5);
+  });
+  dCtx.strokeStyle='rgba(255,255,255,0.7)'; dCtx.lineWidth=1; dCtx.beginPath(); dCtx.moveTo(IW/2-8,IH/2); dCtx.lineTo(IW/2+8,IH/2); dCtx.moveTo(IW/2,IH/2-8); dCtx.lineTo(IW/2,IH/2+8); dCtx.stroke();
+  const W=dPlot.width, H=dPlot.height, L=44, Rm=8, Tm=10, B=26;
+  pCtx.fillStyle=PC.bg; pCtx.fillRect(0,0,W,H);
+  const o=D.rois[Math.max(0,ai)];
+  dPlotCap.textContent=ai<0?'ROI pixels appear once the frame is captured':`ROI ${o.k} · ${o.valid} valid of ${o.N} px · kept ${o.kept} within ±1σ`;
+  const lo=o.mean-26, hi=o.mean+26, X=i=>L+(i/o.N)*(W-L-Rm), Y=v=>Tm+(1-(v-lo)/(hi-lo))*(H-Tm-B);
+  pCtx.strokeStyle=PC.line; pCtx.lineWidth=1; pCtx.strokeRect(L,Tm,W-L-Rm,H-Tm-B);
+  pCtx.fillStyle=PC.muted; pCtx.font='12px "IBM Plex Mono", monospace'; pCtx.textAlign='right';
+  for(const v of[Math.round(lo+6),Math.round(o.mean),Math.round(hi-6)]) pCtx.fillText(String(v),L-5,Y(v)+4);
+  pCtx.textAlign='center'; pCtx.fillText('pixel index',L+(W-L-Rm)/2,H-7); pCtx.textAlign='left';
+  if(ai>=0){
+    const prog=t<T.calcS?clamp(((t-T.filtS)%((T.calcS-T.filtS)/4))/((T.calcS-T.filtS)/4)*1.3):1;
+    const n=Math.floor(o.N*prog);
+    for(let i=0;i<n;i++){const v=o.vals[i]; if(v===null) continue; const inl=Math.abs(v-o.mean)<=o.sd;
+      pCtx.fillStyle=inl?PC.ok:PC.roi; pCtx.fillRect(X(i)-1.5,Y(clamp(v,lo,hi))-1.5,3,3);}
+    const hl=(v,c,dash)=>{pCtx.strokeStyle=c;pCtx.setLineDash(dash);pCtx.lineWidth=1.6;pCtx.beginPath();pCtx.moveTo(L,Y(v));pCtx.lineTo(W-Rm,Y(v));pCtx.stroke();pCtx.setLineDash([]);};
+    hl(o.mean+o.sd,PC.sigma,[5,4]); hl(o.mean-o.sd,PC.sigma,[5,4]); hl(o.mean,PC.mean,[]);
+    if(prog>=1) hl(o.avg,PC.kept,[8,3,2,3]);
+    pCtx.font='11px "IBM Plex Mono", monospace';
+    pCtx.fillStyle=PC.mean; pCtx.fillText(`mean ${o.mean.toFixed(1)}`,L+4,Tm+12);
+    pCtx.fillStyle=PC.sigma; pCtx.fillText(`σ ${o.sd.toFixed(1)}`,L+4,Tm+25);
+    if(prog>=1){pCtx.fillStyle=PC.kept; pCtx.fillText(`kept avg ${o.avg.toFixed(1)}`,L+4,Tm+38);}
+  }
+}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+const STEPS=[
+  {lane:'Conveyor', s:0,e:T.idxE, t:'Belt runs: printers ride one station, wobbling', c:'belt running: printers ride toward the robots, wobbling; robots wait'},
+  {lane:'Conveyor', s:T.idxE,e:T.idxE+1.4, t:'Belt stops; Omron confirms each printer', c:'belt stopped; overhead Omron cameras confirm a printer at each station'},
+  {lane:'Station 1',s:T.c1s-1.4,e:T.c1e, t:'FR3 #1 clamps the open printer', c:'FR3 #1 clamps the open printer from behind'},
+  {lane:'Station 1',s:T.scan1s-1.2,e:T.scan1e, t:'D405 locates the 4 top holes', c:'D405 on RB5 #1 locates the 4 top holes'},
+  {lane:'Station 1',s:T.scan1e,e:T.rb1Done, t:'Chute-fed top screws ×4', c:'chute-fed screws driven into the top bosses'},
+  {lane:'Station 1',s:T.rb1Done,e:T.o1e+1.4, t:'Release', c:'FR3 #1 releases and backs off'},
+  {lane:'Station 2',s:T.idxE,e:T.flipS, t:'FR3 #2 grips the bottom, lifts', c:'FR3 #2 grips the lower body and lifts it forward'},
+  {lane:'Station 2',s:T.flipS,e:T.lowE, t:'Forward flip; cover closes', c:'printer rolls forward 180° and the cover shuts'},
+  {lane:'Station 2',s:T.lowE,e:T.capS, t:'Set on its round face; settles tilted', c:'set down on its round face, the printer rocks in the pads and settles at a random tilt'},
+  {lane:'Station 2',s:T.capS,e:T.calcS, t:'Depth ROIs on 4 rubber-foot seats', c:'D405 depth frame; outliers filtered in 4 ROIs'},
+  {lane:'Station 2',s:T.calcS,e:T.alignS, t:'Rx, Ry from depth differences', c:'surface plane of this printer fitted from depth differences'},
+  {lane:'Station 2',s:T.o2s,e:T.fr2Back+1.0, t:'Release; wait for the next index', c:'FR3 #2 lets go; the printer waits for the belt to run'},
+  {lane:'Station 2',s:T.alignS,e:T.rb2Done, t:'Pose-corrected back screws ×4 (FR3 #2 holding)', c:()=>correction?'tool hovers vertical, rotates onto the surface normal, then drives':'correction off: tool stays vertical, screws go in crooked'},
+  {lane:'Operator', s:T.opS,e:T.opE, t:'Places the next printer at the infeed', c:'places the next printer on the conveyor'},
+];
+const LANES=['Operator','Conveyor','Station 1','Station 2'];
+const stepList=$('stepList');
+stepList.innerHTML=LANES.map(l=>`<h3>${l}</h3><ol>${STEPS.map((s,i)=>s.lane===l?`<li><button type="button" class="step" data-i="${i}"><span>${s.t}</span><small>${s.s.toFixed(1)}–${s.e.toFixed(1)} s</small></button></li>`:'').join('')}</ol>`).join('');
+const stepBtns=[...stepList.querySelectorAll('.step')];
+stepBtns.forEach(b=>b.addEventListener('click',()=>{setTime(STEPS[+b.dataset.i].s+0.01);}));
+const scrub=$('scrub'); scrub.max=TAKT.toFixed(2);
+$('stTakt').textContent=TAKT.toFixed(1)+' s';
+const lanesEl=$('lanes');
+let laneKey='';
+function updateUI(t,top,back,d){
+  const txt=s=>typeof s.c==='function'?s.c():s.c;
+  const act=LANES.map(l=>{let cur=null;for(const s of STEPS) if(s.lane===l&&s.c&&t>=s.s&&t<s.e) cur=s;return [l,cur];});
+  const key=act.map(([l,s])=>s?txt(s):'').join('|');
+  if(key!==laneKey){
+    laneKey=key;
+    lanesEl.innerHTML=act.filter(([l])=>l!=='Conveyor'||act[1][1]).map(([l,s])=>`<li><span class="tag">${l}</span><span class="${s?'':'idle'}">${s?txt(s):'waiting'}</span></li>`).join('');
+  }
+  stepBtns.forEach(b=>{const s=STEPS[+b.dataset.i]; b.classList.toggle('active',t>=s.s&&t<s.e); b.classList.toggle('done',t>=s.e);});
+  $('stDone').textContent=String(cycles+(t>=1.6?1:0));
+  const st=$('stTop'); st.textContent=`${top} / 4`; st.className=top===4?'done':'';
+  const sb=$('stBack'), bad=!(d.corrUsed??correction); sb.textContent=bad&&back>0?`${back} / 4 crooked`:`${back} / 4`; sb.className=bad&&back>0?'bad':(back===4?'done':'');
+  $('time').textContent=`${t.toFixed(1)} / ${TAKT.toFixed(1)} s`;
+  if(!scrubbing) scrub.value=t;
+}
+
+let time=0, playing=true, speed=1, scrubbing=false;
+function setTime(t){time=t;applyTime(time);}
+if(matchMedia('(prefers-reduced-motion: reduce)').matches){playing=false;time=T.calcS+0.8;}
+function setPlaying(p){
+  playing=p;
+  $('playTxt').textContent=p?'Pause':'Play';
+  $('play').setAttribute('aria-label',p?'Pause':'Play');
+  $('playIcon').innerHTML=p?'<rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/>':'<path d="M4 2.2v11.6a.6.6 0 0 0 .9.5l9.3-5.8a.6.6 0 0 0 0-1L4.9 1.7a.6.6 0 0 0-.9.5z"/>';
+}
+setPlaying(playing);
+$('play').onclick=()=>setPlaying(!playing);
+$('restart').onclick=()=>{setTime(0);setPlaying(true);};
+scrub.addEventListener('input',()=>{scrubbing=true;setTime(+scrub.value);});
+scrub.addEventListener('change',()=>{scrubbing=false;});
+function segGroup(id,cb){const g=$(id);g.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;cb(b.dataset.v);});
+  return v=>g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.v===v)));}
+const markSpeed=segGroup('speed',v=>{speed=+v;markSpeed(v);});
+const markCam=segGroup('cams',v=>setCam(v));
+$('corrToggle').onclick=e=>{correction=!correction;s2Data(cycles-2).corrUsed=null;const b=e.currentTarget;b.setAttribute('aria-pressed',String(correction));b.querySelector('span').textContent=correction?'On':'Off';laneKey='';lastPhase='';applyTime(time);};
+$('lblToggle').onclick=e=>{const on=e.currentTarget.getAttribute('aria-pressed')!=='true';e.currentTarget.setAttribute('aria-pressed',String(on));labelRenderer.domElement.hidden=!on;};
+addEventListener('keydown',e=>{
+  if(e.target.closest&&e.target.closest('input,button')&&e.code!=='Space') return;
+  if(e.code==='Space'){e.preventDefault();$('play').click();}
+  if(e.key==='ArrowRight') setTime(Math.min(TAKT-0.01,time+1));
+  if(e.key==='ArrowLeft') setTime(Math.max(0,time-1));
+});
+
+/* ---------- camera direction ---------- */
+const CAMS={
+  overview:{p:[-0.15,3.3,3.9],t:[-0.15,0.7,-0.3]},
+  infeed:{p:[-4.15,2.15,-1.95],t:[-2.2,0.85,0.2]},
+  s1:{p:[S1X+0.6,1.36,0.85],t:[S1X-0.08,0.92,-0.2]},
+  s2:{p:[S2X+0.62,1.4,0.9],t:[S2X-0.1,0.94,-0.2]},
+  s2depth:{p:[S2X+0.36,1.24,0.62],t:[S2X-0.14,0.93,-0.1]},
+};
+let camMode='auto';
+function autoShot(t){
+  if(t<T.idxE) return 'overview';
+  if(t<T.capS-0.4) return 's2';
+  if(t<T.opS) return 's2depth';
+  if(t<T.opE+0.6) return 'infeed';
+  return 's2';
+}
+function setCam(v){camMode=v;markCam(v);}
+controls.addEventListener('start',()=>{if(camMode!=='free'){camMode='free';markCam('free');}});
+const goalP=new THREE.Vector3(), goalT=new THREE.Vector3();
+function steerCamera(dt){
+  if(camMode==='free') return;
+  const shot=CAMS[camMode==='auto'?autoShot(time):camMode];
+  goalT.set(...shot.t); goalP.set(...shot.p);
+  if(camera.aspect<1.25) goalP.sub(goalT).multiplyScalar(Math.min(2.2,1.25/camera.aspect)).add(goalT);
+  const k=1-Math.exp(-dt*1.8);
+  camera.position.lerp(goalP,k); controls.target.lerp(goalT,k);
+}
+camera.position.set(...CAMS.overview.p); controls.target.set(...CAMS.overview.t);
+
+/* ---------- theme ---------- */
+function applyTheme(){
+  const cs=getComputedStyle(document.documentElement);
+  const bg=new THREE.Color(cs.getPropertyValue('--scene').trim()||'#dde3e1');
+  scene.background=bg; scene.fog=new THREE.Fog(bg,7,17);
+  floor.material.color.set(cs.getPropertyValue('--floor').trim()||'#cdd4d1');
+  if(grid){scene.remove(grid);grid.geometry.dispose();}
+  const gc=new THREE.Color(cs.getPropertyValue('--grid').trim()||'#b7c0bd');
+  grid=new THREE.GridHelper(16,64,gc,gc); grid.position.y=0.001; grid.material.transparent=true; grid.material.opacity=0.55; scene.add(grid);
+  const dark=bg.getHSL({}).l<0.3;
+  hemi.intensity=dark?1.0:1.4; sun.intensity=dark?2.0:2.4;
+  readPalette(); lastPhase='';
+}
+applyTheme();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',applyTheme);
+new MutationObserver(applyTheme).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+
+/* ---------- loop ---------- */
+function resize(){
+  const w=stage.clientWidth,h=stage.clientHeight;
+  renderer.setSize(w,h,false); renderer.domElement.style.width=w+'px'; renderer.domElement.style.height=h+'px';
+  labelRenderer.setSize(w,h);
+  camera.aspect=w/h; camera.updateProjectionMatrix();
+}
+new ResizeObserver(resize).observe(stage); resize();
+
+applyTime(time);
+const clock=new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  const dt=Math.min(clock.getDelta(),0.1);
+  if(playing&&!scrubbing){ time+=dt*speed; if(time>=TAKT){time-=TAKT;cycles++;} applyTime(time); }
+  steerCamera(dt);
+  controls.update();
+  renderer.render(scene,camera);
+  labelRenderer.render(scene,camera);
+});
+</script>
+</body>
+</html>
