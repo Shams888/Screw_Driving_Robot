@@ -118,6 +118,22 @@ h1{margin:0;font-family:var(--font-display);font-weight:600;font-size:24px;line-
 
 @media (max-width: 1100px){ .steps{display:none} }
 @media (max-height: 760px){ .dgrid,.dtab{display:none} }
+
+/* real-cell footage panel (picture-in-picture beside the 3D cell) */
+.footage{position:absolute;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + 62px);width:min(440px,calc(100% - 32px));padding:10px;display:grid;gap:8px;z-index:3}
+.footage header{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+.footage .ft{font-family:var(--font-display);font-weight:600;font-size:14px;letter-spacing:.02em;min-width:0}
+.footage .ft::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--roi);margin-right:8px;vertical-align:1px}
+.footage .fbtns{display:flex;gap:6px;flex:none}
+.footage video{width:100%;aspect-ratio:16/9;border-radius:6px;background:#000;display:block}
+.footage.big{width:min(960px,calc(100% - 32px))}
+.ibtn{font:500 12px var(--font-body);color:var(--muted);background:transparent;border:1px solid var(--line);border-radius:6px;height:26px;padding:0 9px;cursor:pointer}
+.ibtn:hover{border-color:var(--accent);color:var(--fg)}
+.ibtn:focus-visible,#footToggle:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#footToggle[aria-pressed="true"]{border-color:var(--accent);color:var(--accent)}
+#app.foot-on .steps{max-height:calc(100% - 440px)}
+#app.foot-big .steps{display:none}
+@media (max-width: 900px){ .footage,.footage.big{width:calc(100% - 32px)} }
 @media (max-width: 700px){
   .dgrid,.dtab{display:none}
   .depth{bottom:calc(max(14px,env(safe-area-inset-bottom,0px)) + 104px)}
@@ -169,6 +185,17 @@ h1{margin:0;font-family:var(--font-display);font-weight:600;font-size:24px;line-
     <div class="dres" id="dRes"></div>
   </section>
 
+  <section class="footage panel" id="footage" aria-label="Recorded footage of the real cell" hidden>
+    <header>
+      <span class="ft">Real cell · recorded footage</span>
+      <span class="fbtns">
+        <button class="ibtn" id="fSize" type="button" aria-label="Enlarge the footage">Enlarge</button>
+        <button class="ibtn" id="fClose" type="button" aria-label="Hide the footage">Hide</button>
+      </span>
+    </header>
+    <video id="fVid" src="media/real-cell.mp4" muted loop playsinline controls preload="metadata"></video>
+  </section>
+
   <footer class="bar panel">
     <button class="btn primary" id="play" type="button" aria-label="Pause">
       <svg viewBox="0 0 16 16" id="playIcon"><rect x="3" y="2" width="3.5" height="12" rx="1"/><rect x="9.5" y="2" width="3.5" height="12" rx="1"/></svg><span id="playTxt">Pause</span>
@@ -195,6 +222,7 @@ h1{margin:0;font-family:var(--font-display);font-weight:600;font-size:24px;line-
       </div>
     </div>
     <button class="btn flag" id="corrToggle" type="button" aria-pressed="true" title="Turn the robot's tilt-based pose correction on or off">Tilt correction: <span>On</span></button>
+    <button class="btn" id="footToggle" type="button" aria-pressed="false">Real footage</button>
     <button class="btn" id="lblToggle" type="button" aria-pressed="true">Labels</button>
   </footer>
 </div>
@@ -1270,6 +1298,26 @@ renderer.setAnimationLoop(()=>{
   renderer.render(scene,camera);
   labelRenderer.render(scene,camera);
 });
+</script>
+<script>
+// Real-cell footage: shown beside the 3D cell on wide screens, behind a button on small ones.
+(()=>{
+  const app=document.getElementById('app'), panel=document.getElementById('footage'), v=document.getElementById('fVid');
+  const tg=document.getElementById('footToggle'), sz=document.getElementById('fSize');
+  function show(on){
+    panel.hidden=!on; tg.setAttribute('aria-pressed',String(on)); app.classList.toggle('foot-on',on);
+    if(on) v.play().catch(()=>{}); else v.pause();
+  }
+  function big(on){
+    panel.classList.toggle('big',on); app.classList.toggle('foot-big',on);
+    sz.textContent=on?'Shrink':'Enlarge'; sz.setAttribute('aria-label',on?'Shrink the footage':'Enlarge the footage');
+  }
+  tg.addEventListener('click',()=>show(panel.hidden));
+  document.getElementById('fClose').addEventListener('click',()=>show(false));
+  sz.addEventListener('click',()=>big(!panel.classList.contains('big')));
+  v.addEventListener('error',()=>{panel.querySelector('.ft').textContent='Real cell · the footage could not load';});
+  show(matchMedia('(min-width: 900px)').matches);
+})();
 </script>
 </body>
 </html>
